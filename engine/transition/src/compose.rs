@@ -24,6 +24,9 @@ pub fn compose(
     track_b_len: Option<f64>,
 ) -> RbResult<TransitionPlan> {
     config.validate()?;
+    if config.algorithm == rb_core::BridgeAlgorithm::SingleEuclidean {
+        return crate::single::compose_single(config, a, b, track_a_len, track_b_len);
+    }
     let tl = &config.timeline;
     let total = tl.total_duration();
     let src = resolve_source(config, &config.primary, a, b, track_a_len, track_b_len)?;
@@ -189,6 +192,7 @@ pub fn compose(
         freq_b: src.freq_b,
         secondary_actual_ratio,
         notes,
+        single: None,
     };
     for n in plan_nudges(&plan) {
         plan.notes.push(n.note_line());

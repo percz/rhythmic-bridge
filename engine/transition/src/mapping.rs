@@ -40,7 +40,7 @@ fn strongest(a: &AnalysisResult) -> Option<&RhythmicComponent> {
 }
 
 /// Times `anchor + k / freq` inside `[lo, hi)`.
-fn grid(anchor: f64, freq: f64, lo: f64, hi: f64) -> Vec<f64> {
+pub(crate) fn grid(anchor: f64, freq: f64, lo: f64, hi: f64) -> Vec<f64> {
     if !(freq > 0.0) || !anchor.is_finite() || hi <= lo {
         return Vec::new();
     }

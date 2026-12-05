@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#18212B"/>
+      <stop offset="1" stop-color="#0B0F14"/>
+    </linearGradient>
+    <linearGradient id="note" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5EEAD4"/>
+      <stop offset="1" stop-color="#2DD4BF"/>
+    </linearGradient>
+    <path id="flag" d="M0,0 C0,70 40,105 85,150 C135,200 165,250 150,330 C145,360 132,385 118,405 C126,375 128,345 120,318 C104,262 56,232 0,215 Z"/>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+  <rect x="101.5" y="101.5" width="821" height="821" rx="183.5" fill="none" stroke="#243040" stroke-width="3"/>
+  <g transform="translate(512 0)">
+    <!-- mirrored flags: incoming (B) right, outgoing (A) left -->
+    <use href="#flag" transform="translate(16 238)" fill="#A78BFA"/>
+    <use href="#flag" transform="translate(-16 238) scale(-1 1)" fill="#38BDF8"/>
+    <!-- stem -->
+    <rect x="-18" y="238" width="36" height="484" rx="6" fill="url(#note)"/>
+    <!-- note head, centred under the stem -->
+    <ellipse cx="0" cy="728" rx="118" ry="80" transform="rotate(-22 0 728)" fill="url(#note)"/>
+  </g>
+</svg>

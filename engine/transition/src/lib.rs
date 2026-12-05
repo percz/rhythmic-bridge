@@ -16,6 +16,7 @@ pub mod mapping;
 pub mod nudges;
 pub mod relationships;
 pub mod scoring;
+pub mod single;
 
 pub use candidates::{generate_candidates, CandidateOptions};
 pub use compose::{compose, summarize};
@@ -24,6 +25,7 @@ pub use mapping::{resolve_source, ResolvedSource};
 pub use nudges::{plan_nudges, NudgeSuggestion};
 pub use relationships::relationships;
 pub use scoring::{key_compatibility, rhythmic_score, score_relationship};
+pub use single::{compose_single, exact_bpm_ratio, rational_approximations, single_bridge};
 
 /// Minimum confidence for a component to be chosen automatically.
 pub const CONFIDENT: f64 = 0.3;

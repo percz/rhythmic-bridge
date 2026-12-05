@@ -104,6 +104,13 @@ pub fn synth_one_shot(spec: &InstrumentSpec, note: u8, gate_seconds: f64, sample
             v
         }
         InstrumentKind::Sine => oscillator(n, sr, spec, note, &adsr, 1.0, |ph| (2.0 * PI * ph).sin() as f32),
+        InstrumentKind::Square => {
+            let mut v = oscillator(n, sr, spec, note, &adsr, 1.0, |ph| if ph.fract() < 0.5 { 1.0 } else { -1.0 });
+            // Two one-pole stages take the edge off the naive square.
+            OnePole::lowpass(sample_rate, spec.filter_hz).process_buffer(&mut v);
+            OnePole::lowpass(sample_rate, spec.filter_hz).process_buffer(&mut v);
+            v
+        }
         InstrumentKind::NoisePerc => noise_perc(n, sample_rate, spec, seed),
         InstrumentKind::FmMetallic => {
             let mut v = fm_metallic(n, sr, spec, note, &adsr, &env);
@@ -123,7 +130,7 @@ pub fn synth_one_shot(spec: &InstrumentSpec, note: u8, gate_seconds: f64, sample
     // levelled inside their generators with a gain that does not depend on
     // the noise realisation: peak-normalising noise would make every hit a
     // random couple of dB louder or quieter than its velocity asks for.
-    if matches!(spec.kind, InstrumentKind::Triangle | InstrumentKind::Sine | InstrumentKind::FmMetallic) {
+    if matches!(spec.kind, InstrumentKind::Triangle | InstrumentKind::Sine | InstrumentKind::Square | InstrumentKind::FmMetallic) {
         normalise_peak(&mut raw);
     }
     for (r, e) in raw.iter_mut().zip(&env) {

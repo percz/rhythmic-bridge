@@ -23,7 +23,7 @@ fi
 LIB="$ROOT/engine/target/$PROFILE/librb_ffi.dylib"
 echo "engine library: $LIB"
 if [[ $BUNDLE == 1 ]]; then
-  for app in "$ROOT"/app/build/macos/Build/Products/*/rhythmic_bridge.app; do
+  for app in "$ROOT"/app/build/macos/Build/Products/*/"Rhythmic Bridge.app"; do
     [[ -d "$app" ]] || continue
     mkdir -p "$app/Contents/Frameworks"
     cp "$LIB" "$app/Contents/Frameworks/"

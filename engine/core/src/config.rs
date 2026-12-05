@@ -272,6 +272,7 @@ pub struct RhythmSource {
 pub enum InstrumentKind {
     Triangle,
     Sine,
+    Square,
     NoisePerc,
     FmMetallic,
     HiHat,
@@ -285,9 +286,10 @@ impl Default for InstrumentKind {
 }
 
 impl InstrumentKind {
-    pub const ALL: [InstrumentKind; 6] = [
+    pub const ALL: [InstrumentKind; 7] = [
         InstrumentKind::Triangle,
         InstrumentKind::Sine,
+        InstrumentKind::Square,
         InstrumentKind::NoisePerc,
         InstrumentKind::FmMetallic,
         InstrumentKind::HiHat,
@@ -297,6 +299,7 @@ impl InstrumentKind {
         match self {
             InstrumentKind::Triangle => "Triangle synth",
             InstrumentKind::Sine => "Sine synth",
+            InstrumentKind::Square => "Square synth",
             InstrumentKind::NoisePerc => "Filtered noise percussion",
             InstrumentKind::FmMetallic => "Metallic FM percussion",
             InstrumentKind::HiHat => "Hi-hat",
@@ -304,7 +307,7 @@ impl InstrumentKind {
         }
     }
     pub fn is_pitched(&self) -> bool {
-        matches!(self, InstrumentKind::Triangle | InstrumentKind::Sine | InstrumentKind::FmMetallic)
+        matches!(self, InstrumentKind::Triangle | InstrumentKind::Sine | InstrumentKind::Square | InstrumentKind::FmMetallic)
     }
 }
 
@@ -353,6 +356,11 @@ impl InstrumentSpec {
     pub fn sine() -> Self {
         InstrumentSpec { kind: InstrumentKind::Sine, ..InstrumentSpec::triangle() }
     }
+    /// Square-wave synth (the single-bridge demo sound), softened by a low-pass.
+    pub fn square() -> Self {
+        InstrumentSpec { kind: InstrumentKind::Square, filter_hz: 3_500.0, decay_ms: 120.0, ..InstrumentSpec::triangle() }
+    }
+
     pub fn hi_hat() -> Self {
         InstrumentSpec {
             kind: InstrumentKind::HiHat,
@@ -385,6 +393,7 @@ impl InstrumentSpec {
             InstrumentKind::FmMetallic => Self::fm_metallic(),
             InstrumentKind::HiHat => Self::hi_hat(),
             InstrumentKind::Click => Self::click(),
+            InstrumentKind::Square => Self::square(),
         }
     }
 }
@@ -659,6 +668,96 @@ impl Default for CounterConfig {
 }
 
 // ---------------------------------------------------------------------------
+// Single Euclidean bridge
+// ---------------------------------------------------------------------------
+
+/// Which bridge algorithm `compose` uses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BridgeAlgorithm {
+    /// One continuous Euclidean rhythm E(k, n) on Track A's grid whose
+    /// average rate matches Track B's (divided) reference rate.
+    SingleEuclidean,
+    /// The original design: intermediate Euclidean patterns morphing from
+    /// Track A's rhythm to Track B's, with a counter voice.
+    Morph,
+}
+
+impl Default for BridgeAlgorithm {
+    fn default() -> Self {
+        BridgeAlgorithm::Morph
+    }
+}
+
+/// Settings of the single continuous Euclidean bridge.
+///
+/// The bridge steps at Track A's selected rhythmic frequency `FA`; its
+/// pattern E(k, n) has `k / n ≈ FB / FA`, where `FB` is Track B's selected
+/// rhythmic frequency divided by `incoming_divider`. Its average pulse rate
+/// is therefore `FB` and one cycle lasts `n / FA` seconds. The pattern never
+/// changes during the transition.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SingleBridgeConfig {
+    /// Subdivisions per beat of Track A's reference (3 = eighth-note triplets).
+    pub subdivision_a: u32,
+    /// Candidate subdivisions of Track B.
+    pub subdivisions_b: Vec<u32>,
+    /// Force a Track B subdivision; `None` picks the one closest to `FA`.
+    pub subdivision_b: Option<u32>,
+    /// Divides Track B's reference rate (2 = half as fast).
+    pub incoming_divider: u32,
+    /// Use the detected components selected for the primary voice when
+    /// available, instead of BPM subdivisions.
+    pub use_components: bool,
+    /// Largest step count considered when approximating `FB / FA`.
+    pub max_steps: u32,
+    /// Artist-chosen pattern (pulses, steps) instead of the computed one.
+    pub pulses: Option<u32>,
+    pub steps: Option<u32>,
+    /// Rotation of E(k, n), in steps.
+    pub rotation: i32,
+    /// Outgoing reference voice (Track A's selected rhythm).
+    pub outgoing: VoiceConfig,
+    /// Incoming reference voice (Track B's rhythm after the divider).
+    pub incoming: VoiceConfig,
+}
+
+impl Default for SingleBridgeConfig {
+    fn default() -> Self {
+        let reference = |label: &str, note: u8, pan: f64, entrance: f64, exit: f64| VoiceConfig {
+            label: label.into(),
+            rhythm: RhythmSpec::Straight,
+            instrument: InstrumentSpec::square(),
+            pitch: PitchSpec::Fixed { note },
+            gain_db: -12.0,
+            pan,
+            accent_mode: AccentMode::None,
+            entrance,
+            exit,
+            fade_in: 1.0,
+            fade_out: 2.0,
+            ..VoiceConfig::primary_default()
+        };
+        SingleBridgeConfig {
+            subdivision_a: 3,
+            subdivisions_b: vec![1, 2, 3, 4, 6, 8],
+            subdivision_b: None,
+            incoming_divider: 2,
+            use_components: true,
+            max_steps: 64,
+            pulses: None,
+            steps: None,
+            rotation: 0,
+            // Outgoing reference: C4 while Track A leads.
+            outgoing: reference("Outgoing reference", 60, -0.4, 0.0, 8.0),
+            // Incoming reference: C3 from Track B's launch.
+            incoming: reference("Incoming reference", 48, 0.4, 12.0, 16.0),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Locks
 // ---------------------------------------------------------------------------
 
@@ -695,6 +794,10 @@ pub struct TransitionConfig {
     pub counter: CounterConfig,
     pub locks: Locks,
     pub seed: u64,
+    /// Bridge algorithm (single continuous Euclidean rhythm or the morph).
+    pub algorithm: BridgeAlgorithm,
+    /// Settings of the single Euclidean bridge.
+    pub single: SingleBridgeConfig,
 }
 
 impl Default for TransitionConfig {
@@ -718,7 +821,26 @@ impl TransitionConfig {
             counter: CounterConfig::default(),
             locks: Locks::default(),
             seed: 1,
+            algorithm: BridgeAlgorithm::default(),
+            single: SingleBridgeConfig::default(),
         }
+    }
+
+    /// The single-bridge demonstration defaults: the bridge is the primary
+    /// voice, a square-wave synth on C3, playing through the whole transition.
+    pub fn single_bridge_demo(bpm_a: f64, bpm_b: f64) -> Self {
+        let mut c = TransitionConfig::demo(bpm_a, bpm_b);
+        c.algorithm = BridgeAlgorithm::SingleEuclidean;
+        c.primary.label = "Euclidean bridge".into();
+        c.primary.instrument = InstrumentSpec::square();
+        c.primary.pitch = PitchSpec::Fixed { note: 48 };
+        c.primary.accent_mode = AccentMode::None;
+        c.primary.entrance = 0.0;
+        c.primary.exit = c.timeline.duration;
+        c.primary.fade_in = 1.0;
+        c.primary.fade_out = 2.0;
+        c.secondary.enabled = false;
+        c
     }
 
     pub fn validate(&self) -> RbResult<()> {

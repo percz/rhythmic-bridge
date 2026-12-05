@@ -814,6 +814,44 @@ pub struct Marker {
     pub kind: String,
 }
 
+/// A shorter or exact pulses/steps pair approximating `FB / FA`.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct RatioApprox {
+    pub pulses: u32,
+    pub steps: u32,
+    /// Relative error of the average bridge rate against `FB`.
+    pub error: f64,
+}
+
+/// The single Euclidean bridge that was computed.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct SingleBridgeSummary {
+    /// Track A's reference rate: the bridge's step rate.
+    pub freq_a: f64,
+    /// Track B's selected rate before the divider.
+    pub freq_b_raw: f64,
+    /// Track B's reference rate after the divider: the bridge's average rate target.
+    pub freq_b: f64,
+    pub subdivision_a: Option<u32>,
+    pub subdivision_b: Option<u32>,
+    pub incoming_divider: u32,
+    pub pulses: u32,
+    pub steps: u32,
+    pub rotation: i32,
+    /// `steps / freq_a`.
+    pub cycle_seconds: f64,
+    /// `pulses / cycle_seconds`.
+    pub bridge_hz: f64,
+    pub error: f64,
+    /// True when the pattern is the exact BPM-derived relationship.
+    pub exact: bool,
+    /// Best approximations by step count, for the artist to choose from.
+    pub approximations: Vec<RatioApprox>,
+    pub explanation: String,
+}
+
 /// The complete generated transition: events for both bridge voices, click
 /// representations of the selected source rhythms, the morph table and
 /// markers. All times are audition-timeline seconds.
@@ -834,6 +872,8 @@ pub struct TransitionPlan {
     /// Actual integer-rounded counter ratio (K2/K1) at the start, when locked.
     pub secondary_actual_ratio: Option<f64>,
     pub notes: Vec<String>,
+    /// Present when the single Euclidean bridge algorithm composed the plan.
+    pub single: Option<SingleBridgeSummary>,
 }
 
 impl TransitionPlan {

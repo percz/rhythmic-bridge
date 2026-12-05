@@ -18,6 +18,7 @@ original tracks are never modified, stretched or resampled for tempo.
 - No network access at runtime, no telemetry, no cloud processing.
 - The original audio files are only ever read. Exports contain only newly
   generated material unless the user explicitly asks for the audition mix.
+- Don't do any tests yourself, generate the code and get me to feedback. Don't generate any audio.
 
 ## Layout
 
