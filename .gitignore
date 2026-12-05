@@ -1,0 +1,29 @@
+# Restricted artist material (hackathon data-use conditions) - never commit
+RiceDemoFiles/
+artist_material/
+*.als
+*.asd
+
+# Analysis caches, temporary and derived material
+.rb_cache/
+cache/
+tmp/
+out/
+exports/
+
+# Rust
+engine/target/
+**/target/
+
+# Flutter / Dart
+app/build/
+app/.dart_tool/
+app/.flutter-plugins
+app/.flutter-plugins-dependencies
+app/macos/Flutter/ephemeral/
+app/macos/Pods/
+app/.packages
+app/pubspec.lock.bak
+
+# macOS
+.DS_Store
