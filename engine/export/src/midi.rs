@@ -22,10 +22,11 @@
 //! Events before the origin are dropped (an event within a microsecond of it
 //! is written at tick 0). Nothing is quantised: every event goes to the tick
 //! nearest its own time. Note-offs are placed at least one tick after their
-//! note-on, a note that is still held when the same key starts again ends at
-//! that next note-on (a MIDI key cannot sound twice on one channel), and when
-//! offs and ons coincide the offs are written first so repeated notes
-//! retrigger cleanly.
+//! note-on; a MIDI key cannot sound twice on one channel, so two notes on one
+//! key at the same tick are merged (louder velocity, later off) and a note
+//! that is still held when the same key starts again ends at that next
+//! note-on; when offs and ons coincide the offs are written first so repeated
+//! notes retrigger cleanly.
 
 use midly::num::{u15, u24, u28, u4, u7};
 use midly::{Format, Header, MetaMessage, MidiMessage, Smf, Timing, Track, TrackEvent, TrackEventKind};
@@ -71,6 +72,10 @@ pub const MAX_BPM: f64 = 1000.0;
 const ORIGIN_TOLERANCE_SECONDS: f64 = 1e-6;
 /// Largest delta time a track event can carry.
 const MAX_DELTA: u64 = 0x0FFF_FFFF;
+/// Farthest a tempo point may lie from the origin (seconds): beyond this the
+/// beat integral loses precision and the ticks overflow the delta-time range
+/// anyway.
+const MAX_TEMPO_POINT_SECONDS: f64 = 1e7;
 
 const ORDER_META: u8 = 0;
 const ORDER_TEMPO: u8 = 1;
@@ -254,8 +259,11 @@ impl TimeMap {
         }
         let mut sorted: Vec<TempoPoint> = Vec::with_capacity(points.len());
         for p in points {
-            if !p.time.is_finite() {
-                return Err(RbError::invalid("tempo point time must be finite"));
+            if !p.time.is_finite() || p.time.abs() > MAX_TEMPO_POINT_SECONDS {
+                return Err(RbError::invalid(format!(
+                    "tempo point time must be finite and within ±{MAX_TEMPO_POINT_SECONDS:.0} s of the origin, got {}",
+                    p.time
+                )));
             }
             check_bpm(p.bpm, "tempo point bpm")?;
             sorted.push(*p);
@@ -493,17 +501,27 @@ fn note_entries<'a>(map: &TimeMap, voice: &VoiceEvents, channel: u8) -> RbResult
         let off = map.ticks_at(e.time + e.duration.max(0.0)).max(on.saturating_add(1));
         notes.push((on, off, e.note.min(127), e.velocity.clamp(1, 127)));
     }
-    // A MIDI key sounds once per channel: a note still held when the same key
-    // starts again would be cut by the earlier note's off (leaving the later
-    // off dangling), so it ends where the next one starts.
+    // A MIDI key sounds once per channel: two notes on one key at the same
+    // tick become one note (the louder velocity, the later off), and a note
+    // still held when the same key starts again would be cut by the earlier
+    // note's off (leaving the later off dangling), so it ends where the next
+    // one starts.
     notes.sort_by_key(|n| (n.2, n.0));
-    for i in 1..notes.len() {
-        let (next_on, next_key) = (notes[i].0, notes[i].2);
-        let prev = &mut notes[i - 1];
-        if prev.2 == next_key && next_on > prev.0 && prev.1 > next_on {
-            prev.1 = next_on;
+    let mut merged: Vec<(u64, u64, u8, u8)> = Vec::with_capacity(notes.len());
+    for n in notes {
+        match merged.last_mut() {
+            Some(prev) if prev.2 == n.2 && prev.0 == n.0 => {
+                prev.1 = prev.1.max(n.1);
+                prev.3 = prev.3.max(n.3);
+            }
+            Some(prev) if prev.2 == n.2 && prev.1 > n.0 => {
+                prev.1 = n.0;
+                merged.push(n);
+            }
+            _ => merged.push(n),
         }
     }
+    let mut notes = merged;
     notes.sort_by_key(|n| n.0);
     let mut out = Vec::with_capacity(notes.len() * 2);
     for (on, off, key, vel) in notes {
@@ -616,6 +634,10 @@ pub fn plan_midi_voices(plan: &TransitionPlan) -> Vec<(&VoiceEvents, &VoiceConfi
         let mut v = vec![(&plan.source_a, &plan.config.single.outgoing)];
         if let Some(p) = plan.primary() {
             v.push((p, &plan.config.primary));
+        }
+        // The fill voice, when it plays.
+        if let Some(f) = plan.secondary().filter(|f| !f.events.is_empty()) {
+            v.push((f, &plan.config.secondary));
         }
         v.push((&plan.source_b, &plan.config.single.incoming));
         return v;

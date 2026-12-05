@@ -161,7 +161,7 @@ class _RhythmCenterPanelState extends State<RhythmCenterPanel> {
                       width: 190,
                       child: plan.single != null
                           ? SingleReadout(single: plan.single!, cycle: p, t: t)
-                          : _Readout(p: p, s: s, m: m, ratio: plan.secondaryActualRatio, t: t),
+                          : _Readout(p: p, s: s, m: m, ratio: plan.secondaryActualRatio, t: t, freqA: plan.freqA, freqB: plan.freqB),
                     ),
                   ],
                 ),
@@ -252,18 +252,23 @@ class _Rings extends StatelessWidget {
             final h = g.hit(d.localPosition, primary, secondary);
             if (h != null) onTap(h.$1, h.$2, true);
           },
-          child: RepaintBoundary(
-            child: CustomPaint(
-              size: size,
-              painter: CircularEuclidPainter(
-                time: time,
-                plan: plan,
-                primary: primary,
-                secondary: secondary,
-                primaryDim: _dim('primary'),
-                secondaryDim: _dim('secondary'),
+          child: Stack(
+            children: [
+              RepaintBoundary(
+                child: CustomPaint(
+                  size: size,
+                  painter: CircularEuclidPainter(
+                    time: time,
+                    plan: plan,
+                    primary: primary,
+                    secondary: secondary,
+                    primaryDim: _dim('primary'),
+                    secondaryDim: _dim('secondary'),
+                  ),
+                ),
               ),
-            ),
+              const Positioned(left: 4, top: 0, child: IgnorePointer(child: _RingLegend())),
+            ],
           ),
         );
       },
@@ -271,13 +276,62 @@ class _Rings extends StatelessWidget {
   }
 }
 
+/// Which ring is which, outermost first.
+class _RingLegend extends StatelessWidget {
+  const _RingLegend();
+
+  static const _rows = [
+    (RbColors.trackA, 'Track A'),
+    (RbColors.primary, 'Primary'),
+    (RbColors.secondary, 'Secondary'),
+    (RbColors.trackB, 'Track B'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final (c, t) in _rows)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 2),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(color: c, shape: BoxShape.circle),
+                ),
+                const SizedBox(width: 4),
+                Text(t, style: const TextStyle(fontSize: 9, color: RbColors.textDim)),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 class _Readout extends StatelessWidget {
-  const _Readout({required this.p, required this.s, required this.m, required this.ratio, required this.t});
+  const _Readout({
+    required this.p,
+    required this.s,
+    required this.m,
+    required this.ratio,
+    required this.t,
+    required this.freqA,
+    required this.freqB,
+  });
   final CycleInfo? p;
   final CycleInfo? s;
   final MorphSample? m;
   final double? ratio;
   final double t;
+
+  /// Rhythmic frequencies (Hz) of the two tracks' chosen rhythms.
+  final double freqA;
+  final double freqB;
 
   @override
   Widget build(BuildContext context) {
@@ -302,6 +356,27 @@ class _Readout extends StatelessWidget {
         ],
       ),
     );
+    // A track's pulse rate, and how many of its pulses fit the primary cycle
+    // on screen (compare with the primary's K).
+    Widget track(String name, Color c, double f) => Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            name,
+            style: style.copyWith(color: c, fontWeight: FontWeight.w600),
+          ),
+          if (f <= 0)
+            Text('—', style: style)
+          else
+            Text(
+              p == null ? '${f.toStringAsFixed(3)} Hz' : '${f.toStringAsFixed(3)} Hz · ${(f * p!.duration).toStringAsFixed(1)} per cycle',
+              style: style,
+            ),
+        ],
+      ),
+    );
     return FittedBox(
       fit: BoxFit.scaleDown,
       alignment: Alignment.centerLeft,
@@ -312,8 +387,10 @@ class _Readout extends StatelessWidget {
           Text(formatTime(t), style: style.copyWith(fontSize: 13, color: RbColors.text)),
           Text('morph ${((m?.progress ?? 0) * 100).toStringAsFixed(0)} %', style: style),
           const SizedBox(height: 10),
+          track('TRACK A', RbColors.trackA, freqA),
           voice('PRIMARY', RbColors.primary, p),
           voice('SECONDARY', RbColors.secondary, s),
+          track('TRACK B', RbColors.trackB, freqB),
           if (ratio != null) Text('counter ratio ${ratio!.toStringAsFixed(3)} (actual)', style: style),
         ],
       ),

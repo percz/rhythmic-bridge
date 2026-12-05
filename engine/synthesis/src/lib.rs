@@ -33,7 +33,7 @@ pub mod reverb;
 pub use oneshot::render_one_shot;
 pub use rb_core;
 pub use rb_core::{MixMode, RenderedBridge};
-pub use render::{apply_envelope, audition_mix, fade_edges, mix_into, render_plan, render_voice, soft_limit};
+pub use render::{apply_envelope, audition_mix, ducking_gains, fade_edges, mix_into, render_plan, render_voice, soft_limit};
 
 #[cfg(test)]
 mod tests {

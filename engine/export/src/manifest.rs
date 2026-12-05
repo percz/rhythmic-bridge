@@ -89,7 +89,8 @@ pub struct ManifestFile {
     pub path: String,
     /// `midi`, `stem`, `combined`, `audition_mix`, `strudel`, `sample` or `json`.
     pub kind: String,
-    /// `primary` / `secondary` for per-voice files, otherwise `None`.
+    /// `primary` / `secondary` (or `source_a` / `source_b` for the single
+    /// bridge's reference layers) for per-voice files, otherwise `None`.
     pub voice: Option<String>,
 }
 
@@ -128,11 +129,12 @@ pub struct CycleSummary {
     pub progress: f64,
 }
 
-/// One bridge voice as exported.
+/// One exported voice: a bridge voice, or a reference layer of the single bridge.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct VoiceSummary {
-    /// `primary` or `secondary`.
+    /// `primary` / `secondary`, or `source_a` / `source_b` for the single
+    /// bridge's outgoing and incoming reference layers.
     pub voice: String,
     /// The voice's label (also its MIDI track name).
     pub label: String,
@@ -310,10 +312,10 @@ pub fn build_manifest(
         );
     }
     notes.extend(plan.notes.iter().cloned());
-    let voices = plan
-        .voices
-        .iter()
-        .filter_map(|v| plan.config.voice(v.voice).map(|c| voice_summary(v, c, plan, origin)))
+    // The same voices, in the same order, as the MIDI files and stems.
+    let voices = crate::midi::plan_midi_voices(plan)
+        .into_iter()
+        .map(|(v, c)| voice_summary(v, c, plan, origin))
         .collect();
     let map = TimeMap::new(&MidiExportOptions::for_plan(plan, cfg, origin)).ok();
     let midi_host_bpm = match &cfg.midi_mode {
@@ -379,7 +381,9 @@ mod tests {
         let manifest = build_manifest(&plan, &cfg, Some(100.0), &files());
         assert_eq!(manifest.origin, "transition_start");
         assert_eq!(manifest.origin_timeline_seconds, ORIGIN);
-        assert_eq!(manifest.place_at_track_a_seconds, 84.0);
+        // Track A's end meets the end of its fade-out (the timeline contract).
+        assert_eq!(manifest.place_at_track_a_seconds, plan.config.timeline.a_transition_time(Some(100.0)));
+        assert!(manifest.place_at_track_a_seconds > 80.0 && manifest.place_at_track_a_seconds < 100.0);
         assert_eq!(manifest.track_b_launch_offset_seconds, 12.0);
         assert_eq!(manifest.morph_start_seconds, 5.0);
         assert_eq!(manifest.morph_end_seconds, 12.0);

@@ -7,6 +7,7 @@ import '../engine/transport_clock.dart';
 import '../model/models.dart';
 import '../theme.dart';
 import '../util/format.dart';
+import '../util/live_actions.dart';
 
 const _mixes = <(String, String)>[
   ('track_a', 'Track A'),
@@ -22,8 +23,8 @@ const _mixes = <(String, String)>[
 
 const _presets = <(double, double)>[(120, 95), (120, 145), (120, 170), (120, 180), (120, 200)];
 
-/// Top bar: transport, position, morph progress, mix mode, preview volume
-/// and the synthetic demo controls. Everything that moves is driven by the
+/// Top bar: transport, position, the live performance buttons, mix mode,
+/// preview volume and the synthetic demo controls. Everything that moves is driven by the
 /// engine's transport clock.
 class TransportBar extends StatefulWidget {
   const TransportBar({super.key});
@@ -117,9 +118,9 @@ class _TransportBarState extends State<TransportBar> {
                   },
                 ),
               ),
-              const SizedBox(width: 12),
-              SizedBox(width: 200, child: _MorphReadout(plan: plan)),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
+              _LiveButtons(e: e),
+              const SizedBox(width: 6),
               DropdownButton<String>(
                 value: e.mixMode,
                 isDense: true,
@@ -131,10 +132,10 @@ class _TransportBarState extends State<TransportBar> {
               const SizedBox(width: 8),
               const Icon(Icons.volume_up, size: 16, color: RbColors.textDim),
               SizedBox(
-                width: 90,
+                width: 64,
                 child: Slider(value: _gainDb, min: -40, max: 6, onChanged: (v) => setState(() => _gainDb = v), onChangeEnd: e.setGainDb),
               ),
-              SizedBox(width: 48, child: Text('${_gainDb.toStringAsFixed(0)} dB', style: Theme.of(context).textTheme.bodySmall)),
+              SizedBox(width: 40, child: Text('${_gainDb.toStringAsFixed(0)} dB', style: Theme.of(context).textTheme.bodySmall)),
               _DemoControls(bpmA: _bpmA, bpmB: _bpmB, onCommit: () => _commitBpm(e)),
               const SizedBox(width: 12),
               if (e.busy != null) const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
@@ -182,43 +183,98 @@ class _Position extends StatelessWidget {
   }
 }
 
-/// Morph progress, virtual BPM, frequency and pattern at the playhead.
-class _MorphReadout extends StatelessWidget {
-  const _MorphReadout({required this.plan});
-  final TransitionPlan? plan;
+/// Live performance buttons: each moves its event to the playhead. The
+/// engine recomposes and swaps the playing mix in place.
+class _LiveButtons extends StatefulWidget {
+  const _LiveButtons({required this.e});
+  final EngineController e;
+
+  @override
+  State<_LiveButtons> createState() => _LiveButtonsState();
+}
+
+class _LiveButtonsState extends State<_LiveButtons> {
+  /// Track B start was pressed: show the countdown to its launch.
+  bool _armedB = false;
+
+  EngineController get e => widget.e;
+
+  void _apply(LiveAction a) {
+    if (a.refused) {
+      e.report(a.note);
+    } else {
+      e.liveAction(a.patch, a.note);
+    }
+  }
+
+  Widget _button(String label, String tip, Color color, VoidCallback? onPressed, {double? width}) => Padding(
+    padding: const EdgeInsets.only(right: 6),
+    child: Tooltip(
+      message: tip,
+      child: SizedBox(
+        width: width,
+        height: 30,
+        child: FilledButton.tonal(
+          style: FilledButton.styleFrom(
+            visualDensity: VisualDensity.compact,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            minimumSize: const Size(0, 30),
+            foregroundColor: color,
+            textStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, fontFeatures: [FontFeature.tabularFigures()]),
+          ),
+          onPressed: onPressed,
+          child: Text(label, maxLines: 1, softWrap: false),
+        ),
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
-    final p = plan;
-    if (p == null) return const Text('No transition yet', style: TextStyle(fontSize: 11, color: RbColors.textFaint));
-    return ValueListenableBuilder<TransportState>(
-      valueListenable: context.read<TransportClock>(),
-      builder: (context, t, _) {
-        final m = p.morphSampleAt(t.seconds);
-        final cycle = p.primary.cycleAt(t.seconds);
-        String stage = '';
-        for (final mk in p.markers) {
-          if (mk.kind == 'stage' && mk.time <= t.seconds) stage = mk.label;
-        }
-        final progress = m?.progress ?? 0;
-        return Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '${m?.bpm.toStringAsFixed(1) ?? '-'} BPM · ${m?.frequencyHz.toStringAsFixed(2) ?? '-'} Hz · ${cycle?.pattern.describe() ?? '-'}',
-              style: const TextStyle(fontSize: 11, fontFeatures: [FontFeature.tabularFigures()]),
-            ),
-            const SizedBox(height: 3),
-            LinearProgressIndicator(value: progress, minHeight: 3, color: RbColors.primary, backgroundColor: RbColors.grid),
-            const SizedBox(height: 2),
-            Text(
-              stage.isEmpty ? 'morph ${(progress * 100).round()} %' : '$stage · morph ${(progress * 100).round()} %',
-              style: const TextStyle(fontSize: 10, color: RbColors.textDim),
-            ),
-          ],
-        );
-      },
+    final clock = context.read<TransportClock>();
+    final plan = e.plan;
+    final tl = e.config['timeline'] as Map?;
+    final primary = e.config['primary'] as Map?;
+    double n(Map? m, String k) => (m?[k] as num?)?.toDouble() ?? 0;
+    final pre = n(tl, 'pre_roll');
+    final launch = pre + n(tl, 'b_launch');
+    final ready = plan != null;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _button(
+          'Bridge start',
+          'Start the bridge at the playhead (now set to ${formatTime(pre + n(primary, 'entrance'))})',
+          RbColors.primary,
+          ready ? () => _apply(bridgeStart(e.config, clock.value.seconds)) : null,
+        ),
+        _button(
+          'Bridge end',
+          'End the bridge at the playhead (now set to ${formatTime(pre + n(primary, 'exit'))})',
+          RbColors.primary,
+          ready ? () => _apply(bridgeEnd(e.config, clock.value.seconds)) : null,
+        ),
+        // Only the armed button follows the clock, for its countdown.
+        ValueListenableBuilder<TransportState>(
+          valueListenable: _armedB ? clock : const AlwaysStoppedAnimation(TransportState.idle),
+          builder: (_, t, _) {
+            final wait = launch - t.seconds;
+            return _button(
+              _armedB && wait > 0 ? 'Track B in ${wait.toStringAsFixed(1)} s' : 'Track B start',
+              'Start Track B on the next bridge cycle after the playhead (now set to ${formatTime(launch)})',
+              RbColors.trackB,
+              ready
+                  ? () {
+                      final a = trackBStart(e.config, plan.single, clock.value.seconds);
+                      setState(() => _armedB = !a.refused);
+                      _apply(a);
+                    }
+                  : null,
+              width: 118,
+            );
+          },
+        ),
+      ],
     );
   }
 }

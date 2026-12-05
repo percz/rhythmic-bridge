@@ -5,7 +5,9 @@ import '../engine/engine.dart';
 import '../model/models.dart';
 import '../util/format.dart';
 import '../util/timeline_limits.dart';
+import '../widgets/controls_ducking.dart';
 import '../widgets/controls_fields.dart';
+import '../widgets/controls_follow.dart';
 import '../widgets/controls_single.dart';
 import '../widgets/panel_frame.dart';
 
@@ -94,6 +96,7 @@ class _ControlsPanelState extends State<ControlsPanel> {
           children: [
             AlgorithmSwitch(e: e),
             SingleBridgeControls(e: e),
+            DuckingControls(e: e),
           ],
         ),
       );
@@ -181,6 +184,7 @@ class _ControlsPanelState extends State<ControlsPanel> {
           ..._instrument(v, setV, lock),
           ..._pitch(e, v, setV),
           ..._morph(e, lock),
+          DuckingControls(e: e),
           const SectionTitle('Locks'),
           Wrap(
             spacing: 4,
@@ -513,7 +517,14 @@ class _ControlsPanelState extends State<ControlsPanel> {
               label: 'Sound',
               value: kind,
               items: _instrumentKinds,
-              onChanged: (k) => setI({'kind': k, ...?_kindDefaults[k]}),
+              onChanged: (k) => setV({
+                'instrument': {'kind': k, ...?_kindDefaults[k]},
+                // A hi-hat is always unpitched percussion; leaving it restores a note.
+                if (k == 'hi_hat')
+                  'pitch': {'type': 'percussion', 'note': 42}
+                else if (kind == 'hi_hat')
+                  'pitch': {'type': 'fixed', 'note': 69},
+              }),
             ),
           ),
           lock('instruments'),
@@ -614,25 +625,30 @@ class _ControlsPanelState extends State<ControlsPanel> {
 
   List<Widget> _pitch(EngineController e, Map<String, dynamic> v, void Function(Map<String, dynamic>) setV) {
     final p = _m(v['pitch']);
-    final type = (p['type'] ?? 'fixed').toString();
-    final note = _i(p, type == 'arpeggio' ? 'root' : 'note', 69);
+    final hiHat = _m(v['instrument'])['kind'] == 'hi_hat';
+    // A hi-hat is always unpitched percussion (the engine enforces it too).
+    final type = hiHat ? 'percussion' : (p['type'] ?? 'fixed').toString();
+    final note = _i(p, type == 'arpeggio' ? 'root' : 'note', hiHat ? 42 : 69);
     final key = e.analysisA?.key ?? e.analysisB?.key;
     void setP(Map<String, dynamic> x) => setV({
-      'pitch': {...p, ...x},
+      'pitch': {...p, if (hiHat) 'type': 'percussion', ...x},
     });
     return [
       const SectionTitle('Pitch'),
-      DropField<String>(
-        label: 'Mode',
-        value: type,
-        items: const [('fixed', 'Fixed note'), ('arpeggio', 'Arpeggio'), ('percussion', 'Unpitched percussion')],
-        onChanged: (t) => setV({
-          'pitch': switch (t) {
-            'arpeggio' => {'type': t, 'root': note, 'scale': 'minor', 'octaves': 1, 'pattern': 'up'},
-            _ => {'type': t, 'note': note},
-          },
-        }),
-      ),
+      if (hiHat)
+        Text('Hi-hat: unpitched percussion.', style: Theme.of(context).textTheme.bodySmall)
+      else
+        DropField<String>(
+          label: 'Mode',
+          value: type,
+          items: const [('fixed', 'Fixed note'), ('arpeggio', 'Arpeggio'), ('percussion', 'Unpitched percussion')],
+          onChanged: (t) => setV({
+            'pitch': switch (t) {
+              'arpeggio' => {'type': t, 'root': note, 'scale': 'minor', 'octaves': 1, 'pattern': 'up'},
+              _ => {'type': t, 'note': note},
+            },
+          }),
+        ),
       StepperField(
         label: type == 'arpeggio' ? 'Root' : (type == 'percussion' ? 'MIDI note' : 'Note'),
         value: note,
@@ -641,6 +657,8 @@ class _ControlsPanelState extends State<ControlsPanel> {
         suffix: noteName(note),
         onChanged: (x) => setP({type == 'arpeggio' ? 'root' : 'note': x}),
       ),
+      // Shared by every voice with a fixed note.
+      if (type == 'fixed') FollowNotesControls(e: e),
       if (type == 'arpeggio') ...[
         DropField<String>(
           label: 'Scale',

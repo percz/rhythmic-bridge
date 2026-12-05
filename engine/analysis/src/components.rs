@@ -226,11 +226,16 @@ pub(crate) fn assemble(source: &SourceRef, region_len: f64, params: &AnalysisPar
             let t0 = w.detail.window_starts.get(first).copied().unwrap_or(0.0);
             let t1 = w.detail.window_starts.get(last).copied().unwrap_or(0.0) + w.detail.window_seconds;
             let time_range = Region::new(t0, t1).clamp_to(region_len.max(0.0));
+            // A line at a multiple of a lower line that is at least as strong
+            // is a harmonic of it. Ties go to the lower line: two saturated
+            // lines (magnitude and persistence both 1) at f and 2f are one
+            // pulse, not two. References only ever point at lower
+            // frequencies, so chains are finite.
             let own = peak.magnitude * peak.persistence;
             let harmonic_of = peaks
                 .iter()
                 .enumerate()
-                .find(|(j, q)| *j != index && q.magnitude * q.persistence > own && is_harmonic(f, q.frequency_hz))
+                .find(|(j, q)| *j != index && q.magnitude * q.persistence >= own && is_harmonic(f, q.frequency_hz))
                 .map(|(j, _)| format!("{track}_{band_id}_{j}"));
             let confidence = (peak.persistence * (peak.prominence / FULL_PROMINENCE).min(1.0) * snr_confidence(peak.snr) * band_factor).clamp(0.0, 1.0);
             let confidence = if confidence.is_finite() { confidence } else { 0.0 };
@@ -377,6 +382,39 @@ mod tests {
         assert!(is_harmonic(14.1, 2.0) && !is_harmonic(14.3, 2.0)); // 1 % for 5..8
         assert!(!is_harmonic(2.0, 2.0) && !is_harmonic(3.0, 2.0) && !is_harmonic(18.0, 2.0) && !is_harmonic(1.0, 2.0));
         assert!(!is_harmonic(f64::NAN, 2.0) && !is_harmonic(4.0, 0.0) && !is_harmonic(-4.0, -2.0));
+    }
+
+    #[test]
+    fn equally_strong_harmonic_is_flagged_and_chains_collapse() {
+        use crate::bands::BandEnvelopes;
+        use crate::periodicity::{Periodicity, PeriodicityPeak};
+        let peak = |f: f64| PeriodicityPeak { frequency_hz: f, magnitude: 1.0, prominence: 1.0, persistence: 1.0, phase_seconds: 0.0, snr: 100.0 };
+        // 4 Hz is listed first and is exactly as strong as 2 Hz; 8 Hz is a
+        // harmonic of 4 Hz (and of 2 Hz) and must point at the fundamental.
+        let peaks = vec![peak(4.0), peak(2.0), peak(8.0)];
+        let detail = PeriodicityDetail {
+            periodicity: Periodicity { spectrum: Default::default(), peaks, windows: 3 },
+            window_starts: vec![0.0, 6.0, 12.0],
+            window_seconds: 12.0,
+            peak_windows: vec![(0, 2), (0, 2), (1, 2)],
+        };
+        let work = vec![BandWork {
+            band: Band::new("hats", "Hats", 8_000.0, 11_025.0),
+            envelopes: BandEnvelopes { frame_rate: 86.0, energy_db: vec![0.0; 100], flux: vec![0.5; 100], activity: 1.0, onset_depth: 1.0 },
+            level: BandLevel { mean_raw_flux: 1.0 },
+            onsets: vec![0.0, 0.5, 1.0],
+            detail,
+        }];
+        let out = assemble(&SourceRef::track(rb_core::TrackId::B), 24.0, &AnalysisParams::default(), &work, None);
+        let by_id = |id: &str| out.components.iter().find(|c| c.id == id).unwrap_or_else(|| panic!("{id}: {:?}", out.components));
+        assert_eq!(by_id("b_hats_1").harmonic_of, None);
+        assert_eq!(by_id("b_hats_0").harmonic_of.as_deref(), Some("b_hats_1"));
+        assert_eq!(by_id("b_hats_2").harmonic_of.as_deref(), Some("b_hats_1"));
+        assert!(!out.insufficient_rhythm);
+        assert!((by_id("b_hats_2").time_range.start - 6.0).abs() < 1e-9 && (by_id("b_hats_2").time_range.end - 24.0).abs() < 1e-9);
+        // The 2 Hz grid keeps every onset; the 4 Hz one too; strength ordering is by id on ties.
+        assert_eq!(by_id("b_hats_1").onsets.len(), 3);
+        assert!(out.components.windows(2).all(|w| w[0].strength * w[0].confidence >= w[1].strength * w[1].confidence));
     }
 
     #[test]

@@ -31,7 +31,12 @@ enum RefState { played, gated, silent }
 /// (outer), the Euclidean bridge's actual pattern (middle) and Track B's
 /// reference clock (inner). The reference ticks are computed from their own
 /// clocks, so with approximately related rates they drift from cycle to
-/// cycle instead of being forced into sync.
+/// cycle instead of being forced into sync. A track's rhythm is fixed, so
+/// every tick is drawn whether or not the track is sounding; a tick flashes
+/// when its reference note plays. Grey dots mark pulses that are never
+/// played: Track B's pulses skipped by the incoming divider (so the ring
+/// shows the division of its full rhythm) and reference notes removed by
+/// gating.
 class ThreeRingPainter extends CustomPainter {
   ThreeRingPainter({required this.time, required this.plan, required this.single, required this.cycle, this.nearTolerance = 0.02});
 
@@ -77,36 +82,46 @@ class ThreeRingPainter extends CustomPainter {
     }
     final idx = _RefIndex.of(plan);
 
-    void refRing(double r, double origin, double f, Color color, Set<int> played, Set<int> gated) {
+    final grey = Paint()..color = RbColors.textFaint;
+    final pick = single.pickFromTracks;
+    void refRing(double r, double origin, double f, Color color, Set<int> played, Set<int> gated, {double rawF = 0}) {
+      final dot = Paint()..color = color;
+      // The track's full rhythm where it runs faster than its reference:
+      // the pulses the divider skips. Picking from both tracks uses them, so
+      // they take the track's colour then.
+      if (rawF > f * 1.001) {
+        final skipped = pick ? (Paint()..color = color.withValues(alpha: 0.7)) : grey;
+        for (final t in SingleBridge.ticks(origin, rawF, c.start, c.end)) {
+          if (distanceToClock(t, origin, f) > 0.25 / rawF) canvas.drawCircle(at(r, (t - c.start) / c.duration), 2.2, skipped);
+        }
+      }
       for (final t in SingleBridge.ticks(origin, f, c.start, c.end)) {
         final p = at(r, (t - c.start) / c.duration);
-        switch (stateOf(played, gated, t)) {
-          case RefState.played:
-            final age = time - t;
-            final fl = age >= 0 && age < flash ? 1 - age / flash : 0.0;
-            if (fl > 0) canvas.drawCircle(p, 7 + 4 * fl, Paint()..color = color.withValues(alpha: 0.35 * fl));
-            canvas.drawCircle(p, 3.2 + 1.5 * fl, Paint()..color = Color.lerp(color, Colors.white, 0.6 * fl)!);
-          case RefState.gated:
-            canvas.drawCircle(
-              p,
-              3.2,
-              Paint()
-                ..color = color.withValues(alpha: 0.45)
-                ..style = PaintingStyle.stroke
-                ..strokeWidth = 1,
-            );
-          case RefState.silent:
-            canvas.drawCircle(p, 1.8, Paint()..color = color.withValues(alpha: 0.25));
+        final state = stateOf(played, gated, t);
+        if (state == RefState.gated) {
+          canvas.drawCircle(p, 2.6, grey);
+          continue;
+        }
+        final age = time - t;
+        final fl = state == RefState.played && age >= 0 && age < flash ? 1 - age / flash : 0.0;
+        if (fl > 0) {
+          canvas.drawCircle(p, 7 + 4 * fl, Paint()..color = color.withValues(alpha: 0.35 * fl));
+          canvas.drawCircle(p, 3.2 + 1.5 * fl, Paint()..color = Color.lerp(color, Colors.white, 0.6 * fl)!);
+        } else {
+          canvas.drawCircle(p, 3.2, dot);
         }
       }
     }
 
     refRing(rA, single.clockAOrigin, single.freqA, RbColors.trackA, idx.playedA, idx.gatedA);
-    refRing(rB, single.clockBOrigin, single.freqB, RbColors.trackB, idx.playedB, idx.gatedB);
+    refRing(rB, single.clockBOrigin, single.freqB, RbColors.trackB, idx.playedB, idx.gatedB, rawF: single.freqBRaw);
 
-    // Bridge: the actual pattern of this cycle.
+    // Bridge: the actual pattern of this cycle (or, when the notes were moved
+    // onto the tracks' pulses, the notes at their real times).
     final n = c.steps;
-    if (n > 0) {
+    if (pick) {
+      _picked(canvas, c, at, rBridge);
+    } else if (n > 0) {
       final active = <int>[
         for (var i = 0; i < n && i < c.pattern.steps.length; i++)
           if (c.pattern.steps[i].active) i,
@@ -124,6 +139,29 @@ class ThreeRingPainter extends CustomPainter {
             ..color = RbColors.primary.withValues(alpha: 0.35)
             ..style = PaintingStyle.stroke,
         );
+      }
+      // Fill: the second sound on the same grid, drawn just inside the bridge ring.
+      final fv = plan.secondary;
+      CycleInfo? fc;
+      for (final x in fv.cycles) {
+        if ((x.start - c.start).abs() < 1e-3) {
+          fc = x;
+          break;
+        }
+      }
+      if (fc != null && fc.pattern.steps.length == n) {
+        final fFlash = <int, double>{};
+        for (var k = fv.firstEventIndexAfter(time - flash); k < fv.events.length; k++) {
+          final e = fv.events[k];
+          if (e.time > time) break;
+          if (e.cycle == fc.index) fFlash[e.step] = (1 - (time - e.time) / flash) * e.velocity / 127;
+        }
+        final base = RbColors.secondary.withValues(alpha: 0.7);
+        for (var i = 0; i < n; i++) {
+          if (!fc.pattern.steps[i].active) continue;
+          final f = fFlash[i] ?? 0;
+          canvas.drawCircle(at(rBridge - 10, i / n), 2.2 + 1.5 * f, Paint()..color = Color.lerp(base, Colors.white, 0.6 * f)!);
+        }
       }
       final flashes = <int, double>{};
       final voice = plan.primary;
@@ -173,6 +211,74 @@ class ThreeRingPainter extends CustomPainter {
         ..color = RbColors.playhead.withValues(alpha: 0.8)
         ..strokeWidth = 1.5,
     );
+  }
+
+  /// Picked notes: bridge and fill events of this cycle's time window at
+  /// their own times, with the step grid they came from as faint dots.
+  void _picked(Canvas canvas, CycleInfo c, Offset Function(double r, double frac) at, double rBridge) {
+    final n = c.steps;
+    final faint = Paint()..color = RbColors.textFaint.withValues(alpha: 0.5);
+    for (var i = 0; i < n; i++) {
+      canvas.drawCircle(at(rBridge, i / n), 1.4, faint);
+    }
+    List<NoteEvent> inCycle(VoiceEvents v) {
+      final out = <NoteEvent>[];
+      for (var k = v.firstEventIndexAfter(c.start); k < v.events.length && v.events[k].time < c.end; k++) {
+        out.add(v.events[k]);
+      }
+      return out;
+    }
+
+    double flashOf(NoteEvent e) {
+      final age = time - e.time;
+      return age >= 0 && age < flash ? (1 - age / flash) * e.velocity / 127 : 0.0;
+    }
+
+    double frac(double t) => (t - c.start) / c.duration;
+    final fillBase = RbColors.secondary.withValues(alpha: 0.7);
+    for (final e in inCycle(plan.secondary)) {
+      final f = flashOf(e);
+      canvas.drawCircle(at(rBridge - 10, frac(e.time)), 2.2 + 1.5 * f, Paint()..color = Color.lerp(fillBase, Colors.white, 0.6 * f)!);
+    }
+    final notes = inCycle(plan.primary);
+    if (notes.length > 1) {
+      final path = Path();
+      for (final (k, e) in notes.indexed) {
+        final p = at(rBridge, frac(e.time));
+        k == 0 ? path.moveTo(p.dx, p.dy) : path.lineTo(p.dx, p.dy);
+      }
+      path.close();
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = RbColors.primary.withValues(alpha: 0.35)
+          ..style = PaintingStyle.stroke,
+      );
+    }
+    for (final e in notes) {
+      final p = at(rBridge, frac(e.time));
+      if (distanceToClock(e.time, single.clockAOrigin, single.freqA) <= nearTolerance) {
+        canvas.drawCircle(
+          p,
+          7.5,
+          Paint()
+            ..color = RbColors.trackA.withValues(alpha: 0.7)
+            ..style = PaintingStyle.stroke,
+        );
+      }
+      if (distanceToClock(e.time, single.clockBOrigin, single.freqBRaw) <= nearTolerance) {
+        canvas.drawCircle(
+          p,
+          9.5,
+          Paint()
+            ..color = RbColors.trackB.withValues(alpha: 0.7)
+            ..style = PaintingStyle.stroke,
+        );
+      }
+      final f = flashOf(e);
+      if (f > 0) canvas.drawCircle(p, 9 + 5 * f, Paint()..color = RbColors.primary.withValues(alpha: 0.35 * f));
+      canvas.drawCircle(p, 4.5 + 2 * f, Paint()..color = Color.lerp(RbColors.primary, Colors.white, 0.6 * f)!);
+    }
   }
 
   @override

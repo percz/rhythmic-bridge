@@ -178,9 +178,9 @@ fn white_noise(n: usize, seed: u64) -> Vec<f32> {
 }
 
 /// Standard deviation the band-passed noise is levelled to before soft clipping.
-const NOISE_PERC_TARGET_RMS: f64 = 0.3;
+pub const NOISE_PERC_TARGET_RMS: f64 = 0.3;
 /// Samples of the filter's impulse response used to predict its noise gain.
-const NOISE_GAIN_PROBE_SAMPLES: usize = 16_384;
+pub const NOISE_GAIN_PROBE_SAMPLES: usize = 16_384;
 
 /// Band-passed white noise, levelled by the filter's *predicted* noise gain
 /// (the energy of its impulse response) so that every hit of a voice has the
@@ -218,15 +218,18 @@ fn fm_metallic(n: usize, sr: f64, spec: &InstrumentSpec, note: u8, adsr: &Adsr, 
 /// low, so the sum starts at zero (no DC step), no two edges coincide, and
 /// the hat sounds from the very first samples of the note instead of
 /// waiting milliseconds for a 40–94 Hz square to turn over.
-const HIHAT_FIRST_EDGE_SECONDS: [f64; 6] = [0.0, 0.000_2, 0.000_4, 0.000_65, 0.000_9, 0.001_2];
-/// RMS the hi-hat is levelled to (over its first 20 ms) before soft clipping.
-const HIHAT_TARGET_RMS: f32 = 0.35;
+pub const HIHAT_FIRST_EDGE_SECONDS: [f64; 6] = [0.0, 0.000_2, 0.000_4, 0.000_65, 0.000_9, 0.001_2];
+/// RMS the hi-hat is levelled to (over `HIHAT_LEVEL_WINDOW_SECONDS`) before
+/// soft clipping.
+pub const HIHAT_TARGET_RMS: f32 = 0.35;
+/// Length of the window at the note start whose RMS sets the hi-hat level.
+pub const HIHAT_LEVEL_WINDOW_SECONDS: f64 = 0.020;
 
 /// Level the high-passed hi-hat squares. The level is set from the RMS of a
 /// fixed 20 ms window (so closed and open hats are equally loud whatever
 /// their length) and the sparse edge spikes are soft clipped into (-1, 1).
 fn level_hihat(v: &mut [f32], sr: f64) {
-    let window = ((0.020 * sr) as usize).clamp(1, v.len().max(1)).min(v.len());
+    let window = ((HIHAT_LEVEL_WINDOW_SECONDS * sr) as usize).clamp(1, v.len().max(1)).min(v.len());
     if window == 0 {
         return;
     }

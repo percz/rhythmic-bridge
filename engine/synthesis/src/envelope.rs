@@ -20,11 +20,13 @@ pub const MAX_STAGE_SECONDS: f64 = 10.0;
 /// Longest accepted gate (note duration) in seconds.
 pub const MAX_GATE_SECONDS: f64 = 30.0;
 
-/// Curvature of the decay stage: larger values are more exponential.
-const DECAY_SHAPE: f64 = 5.0;
+/// Curvature of the decay stage (`decay_curve`): larger values are more
+/// exponential. Public so an external mirror of the instruments (the Klang
+/// Studio synths) can reproduce the envelope exactly.
+pub const DECAY_SHAPE: f64 = 5.0;
 
 /// `ln(10^4)`: the release reaches −80 dB after exactly `release` seconds.
-const RELEASE_SHAPE: f64 = 9.210_340_371_976_184;
+pub const RELEASE_SHAPE: f64 = 9.210_340_371_976_184;
 
 /// Exponential-ish decay curve: 1 at `x = 0`, 0 at `x = 1`, clamped outside
 /// that range (non-finite input counts as 0). Also used for pitch envelopes.

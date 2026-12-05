@@ -7,8 +7,8 @@ use rb_core::{
 };
 use rb_rhythm::PatternContext;
 use rb_sequencer::{
-    average_frequency, build_grid, check_continuity, component_click_events, counter_from_grid, morph_table, schedule_voice, voice_from_grid,
-    CounterScheduleRequest, GridRequest, VoiceClock, VoiceScheduleRequest,
+    average_frequency, build_grid, check_continuity, component_click_events, counter_from_grid, morph_table, schedule_locked_counter, schedule_voice,
+    voice_from_grid, CounterScheduleRequest, GridRequest, VoiceClock, VoiceScheduleRequest,
 };
 
 const FB_170: f64 = 170.0 * 2.0 / 60.0;
@@ -39,7 +39,19 @@ fn demo_grid() -> GridRequest {
 }
 
 fn demo_request() -> VoiceScheduleRequest {
-    VoiceScheduleRequest { grid: demo_grid(), window: (8.0, 24.0), seed: 1 }
+    let g = demo_grid();
+    VoiceScheduleRequest {
+        voice: g.voice,
+        config: g.config,
+        morph: g.morph,
+        morph_window: g.morph_window,
+        window: g.grid_window,
+        pulse_times_a: g.align_start,
+        pulse_times_b: g.align_end,
+        context: g.context,
+        end_phase_correction: g.end_phase_correction,
+        seed: 1,
+    }
 }
 
 fn lower(v: &VoiceEvents, i: usize) -> String {
@@ -124,7 +136,7 @@ fn every_curve_keeps_continuity() {
     ];
     for curve in curves {
         let mut req = demo_request();
-        req.grid.morph = req.grid.morph.with_curve(curve.clone());
+        req.morph = req.morph.with_curve(curve.clone());
         let v = schedule_voice(&req).unwrap();
         check_continuity(&v).unwrap_or_else(|e| panic!("{curve:?}: {e}"));
         assert_eq!(v.cycles.last().unwrap().pulses, 8, "{curve:?}");
@@ -135,7 +147,7 @@ fn every_curve_keeps_continuity() {
 #[test]
 fn changing_either_bpm_changes_the_bridge() {
     let mut req = demo_request();
-    req.grid.morph = MorphSpec::new(120.0, 180.0, 6.0, 6.0);
+    req.morph = MorphSpec::new(120.0, 180.0, 6.0, 6.0);
     let v = schedule_voice(&req).unwrap();
     check_continuity(&v).unwrap();
     let last = v.cycles.iter().rev().find(|c| c.start >= 20.0).unwrap();
@@ -144,7 +156,7 @@ fn changing_either_bpm_changes_the_bridge() {
     assert!((last.frequency_hz - 6.0).abs() < 1e-12);
 
     let mut req = demo_request();
-    req.grid.morph = MorphSpec::new(100.0, 170.0, 5.0, FB_170);
+    req.morph = MorphSpec::new(100.0, 170.0, 5.0, FB_170);
     let v = schedule_voice(&req).unwrap();
     assert_eq!(v.cycles[0].pulses, 12); // 5 Hz * 240 / 100
     assert!((v.cycles[0].duration - 2.4).abs() < 1e-9);
@@ -157,7 +169,7 @@ fn deterministic_and_seeded_variation() {
     assert_eq!(a, b);
 
     let mut jitter = demo_request();
-    jitter.grid.config.timing_variation_ms = 5.0;
+    jitter.config.timing_variation_ms = 5.0;
     let j1 = schedule_voice(&jitter).unwrap();
     let j2 = schedule_voice(&jitter).unwrap();
     assert_eq!(j1, j2);
@@ -174,22 +186,22 @@ fn deterministic_and_seeded_variation() {
 #[test]
 fn start_alignment_and_phase_offset() {
     let mut req = demo_request();
-    req.grid.align_start = beats(0.5, 0.2, 32.0);
+    req.pulse_times_a = beats(0.5, 0.2, 32.0);
     let v = schedule_voice(&req).unwrap();
     assert!((v.cycles[0].start - 8.2).abs() < 1e-9);
     assert!((v.events[0].time - 8.2).abs() < 1e-9);
 
-    req.grid.config.auto_phase = false;
+    req.config.auto_phase = false;
     assert_eq!(schedule_voice(&req).unwrap().cycles[0].start, 8.0);
 
     let mut req = demo_request();
-    req.grid.align_start = vec![20.0]; // further than one cycle away: ignored
+    req.pulse_times_a = vec![20.0]; // further than one cycle away: ignored
     assert_eq!(schedule_voice(&req).unwrap().cycles[0].start, 8.0);
-    req.grid.align_start.clear();
+    req.pulse_times_a.clear();
     assert_eq!(schedule_voice(&req).unwrap().cycles[0].start, 8.0);
 
     let mut req = demo_request();
-    req.grid.config.phase_offset = 0.25;
+    req.config.phase_offset = 0.25;
     assert!((schedule_voice(&req).unwrap().cycles[0].start - 8.5).abs() < 1e-9);
 }
 
@@ -243,7 +255,7 @@ fn locked_counter_shares_the_grid() {
 fn rhythm_types() {
     // Straight: N = K, evenly spaced at the component frequency.
     let mut req = demo_request();
-    req.grid.config.rhythm = RhythmSpec::Straight;
+    req.config.rhythm = RhythmSpec::Straight;
     let v = schedule_voice(&req).unwrap();
     check_continuity(&v).unwrap();
     assert!(v.cycles.iter().all(|c| c.steps == c.pulses));
@@ -252,7 +264,7 @@ fn rhythm_types() {
 
     // Subdivision 3 follows the virtual BPM: triplets of 120, then of 170.
     let mut req = demo_request();
-    req.grid.config.rhythm = RhythmSpec::Subdivision { per_beat: 3 };
+    req.config.rhythm = RhythmSpec::Subdivision { per_beat: 3 };
     let v = schedule_voice(&req).unwrap();
     check_continuity(&v).unwrap();
     assert!((v.cycles[0].duration - 2.0).abs() < 1e-9);
@@ -262,7 +274,7 @@ fn rhythm_types() {
 
     // Fixed Euclidean keeps its pattern while the cycle follows the frequency.
     let mut req = demo_request();
-    req.grid.config.rhythm = RhythmSpec::FixedEuclidean { pulses: 5, steps: 8, rotation: 0 };
+    req.config.rhythm = RhythmSpec::FixedEuclidean { pulses: 5, steps: 8, rotation: 0 };
     let v = schedule_voice(&req).unwrap();
     check_continuity(&v).unwrap();
     assert!(v.cycles.iter().all(|c| c.pattern.ascii().to_lowercase() == "x.xx.xx."));
@@ -270,7 +282,7 @@ fn rhythm_types() {
 
     // Polymetric: 5 pulses over 3 virtual beats.
     let mut req = demo_request();
-    req.grid.config.rhythm = RhythmSpec::Polymetric { pulses: 5, steps: 10, beats: 3.0 };
+    req.config.rhythm = RhythmSpec::Polymetric { pulses: 5, steps: 10, beats: 3.0 };
     let v = schedule_voice(&req).unwrap();
     check_continuity(&v).unwrap();
     assert!((v.cycles[0].duration - 1.5).abs() < 1e-9);
@@ -279,10 +291,10 @@ fn rhythm_types() {
 #[test]
 fn swing_velocity_accents_and_fades() {
     let mut req = demo_request();
-    req.grid.config.rhythm = RhythmSpec::FixedEuclidean { pulses: 16, steps: 16, rotation: 0 };
-    req.grid.config.swing = 1.0;
-    req.grid.config.accent_mode = AccentMode::CycleStart;
-    req.grid.config.note_length = NoteLength::Seconds { value: 0.02 };
+    req.config.rhythm = RhythmSpec::FixedEuclidean { pulses: 16, steps: 16, rotation: 0 };
+    req.config.swing = 1.0;
+    req.config.accent_mode = AccentMode::CycleStart;
+    req.config.note_length = NoteLength::Seconds { value: 0.02 };
     let v = schedule_voice(&req).unwrap();
     check_continuity(&v).unwrap();
     // 16 pulses at 6 Hz: steps are 1/6 s apart; odd steps are delayed by half a step.
@@ -310,13 +322,13 @@ fn swing_velocity_accents_and_fades() {
 #[test]
 fn pitch_sequences_and_note_lengths() {
     let mut req = demo_request();
-    req.grid.config.pitch = PitchSpec::Arpeggio { root: 57, scale: "minor".into(), octaves: 1, pattern: rb_core::ArpPattern::Up };
+    req.config.pitch = PitchSpec::Arpeggio { root: 57, scale: "minor".into(), octaves: 1, pattern: rb_core::ArpPattern::Up };
     let v = schedule_voice(&req).unwrap();
     let notes: Vec<u8> = v.events.iter().take(8).map(|e| e.note).collect();
     assert_eq!(notes, vec![57, 59, 60, 62, 64, 65, 67, 57]);
     // Fractional note length is half a step of E(12,16) at 6 Hz: 62.5 ms.
     assert!((v.events[0].duration - 0.0625).abs() < 1e-9);
-    req.grid.config.pitch = PitchSpec::Percussion { note: 42 };
+    req.config.pitch = PitchSpec::Percussion { note: 42 };
     assert!(schedule_voice(&req).unwrap().events.iter().all(|e| e.note == 42));
 }
 
@@ -375,7 +387,6 @@ fn grid_window_can_exceed_the_voice_window() {
 fn degenerate_inputs_never_panic() {
     // Zero-length window: nothing scheduled.
     let mut req = demo_request();
-    req.grid.grid_window = (8.0, 8.0);
     req.window = (8.0, 8.0);
     let v = schedule_voice(&req).unwrap();
     assert!(v.events.is_empty() && v.cycles.is_empty());
@@ -383,19 +394,19 @@ fn degenerate_inputs_never_panic() {
 
     // Window that ends before it starts.
     let mut req = demo_request();
-    req.grid.grid_window = (9.0, 8.0);
+    req.window = (9.0, 8.0);
     assert!(matches!(schedule_voice(&req), Err(RbError::InvalidParameter(_))));
 
     // No morph at all (same tempo and frequency).
     let mut req = demo_request();
-    req.grid.morph = MorphSpec::new(120.0, 120.0, 6.0, 6.0);
+    req.morph = MorphSpec::new(120.0, 120.0, 6.0, 6.0);
     let v = schedule_voice(&req).unwrap();
     check_continuity(&v).unwrap();
     assert!(v.cycles.iter().all(|c| c.pulses == 12 && (c.duration - 2.0).abs() < 1e-9));
 
     // Zero-length morph window: instant switch.
     let mut req = demo_request();
-    req.grid.morph_window = (16.0, 16.0);
+    req.morph_window = (16.0, 16.0);
     let v = schedule_voice(&req).unwrap();
     check_continuity(&v).unwrap();
     assert_eq!(v.cycles.last().unwrap().pulses, 8);
@@ -403,42 +414,42 @@ fn degenerate_inputs_never_panic() {
     // Invalid numbers are rejected, not propagated.
     for bad in [f64::NAN, 0.0, -1.0, f64::INFINITY] {
         let mut req = demo_request();
-        req.grid.morph.freq_b = bad;
+        req.morph.freq_b = bad;
         assert!(schedule_voice(&req).is_err(), "freq_b = {bad}");
         let mut req = demo_request();
-        req.grid.morph.bpm_a = bad;
+        req.morph.bpm_a = bad;
         assert!(schedule_voice(&req).is_err(), "bpm_a = {bad}");
     }
 
     // Overrides beyond the step count are clamped.
     let mut req = demo_request();
-    req.grid.config.pulses_override = Some(99);
+    req.config.pulses_override = Some(99);
     let v = schedule_voice(&req).unwrap();
     assert!(v.cycles.iter().all(|c| c.pulses == c.steps));
     check_continuity(&v).unwrap();
 
     // A custom pattern with no active steps is silent but keeps its cycles.
     let mut req = demo_request();
-    req.grid.config.rhythm = RhythmSpec::Custom;
-    req.grid.config.custom_pattern = Some(rb_core::Pattern::empty(16));
+    req.config.rhythm = RhythmSpec::Custom;
+    req.config.custom_pattern = Some(rb_core::Pattern::empty(16));
     let v = schedule_voice(&req).unwrap();
     assert!(v.events.is_empty() && !v.cycles.is_empty());
     check_continuity(&v).unwrap();
 
     // Extracted without a source pattern is a clear error.
     let mut req = demo_request();
-    req.grid.config.rhythm = RhythmSpec::Extracted { track: TrackId::A, steps: 16 };
+    req.config.rhythm = RhythmSpec::Extracted { track: TrackId::A, steps: 16 };
     assert!(matches!(schedule_voice(&req), Err(RbError::NotFound(_))));
 
     // A disabled voice has cycles for display but no events.
     let mut req = demo_request();
-    req.grid.config.enabled = false;
+    req.config.enabled = false;
     let v = schedule_voice(&req).unwrap();
     assert!(v.events.is_empty() && !v.cycles.is_empty());
 
     // Very high rhythmic frequency: K exceeds 16 and N grows with it.
     let mut req = demo_request();
-    req.grid.morph = MorphSpec::new(120.0, 120.0, 12.0, 12.0);
+    req.morph = MorphSpec::new(120.0, 120.0, 12.0, 12.0);
     let v = schedule_voice(&req).unwrap();
     assert_eq!((v.cycles[0].pulses, v.cycles[0].steps), (24, 24));
     check_continuity(&v).unwrap();
@@ -474,6 +485,138 @@ fn scheduling_is_fast() {
 #[test]
 fn voice_config_is_validated() {
     let mut req = demo_request();
-    req.grid.config = VoiceConfig { swing: 2.0, ..VoiceConfig::primary_default() };
+    req.config = VoiceConfig { swing: 2.0, ..VoiceConfig::primary_default() };
     assert!(schedule_voice(&req).is_err());
+}
+
+// ---------------------------------------------------------------------------
+// The brief's demo through the one-call API
+// ---------------------------------------------------------------------------
+
+#[test]
+fn demo_schedule_average_frequencies_and_last_cycle() {
+    let v = schedule_voice(&demo_request()).unwrap();
+    check_continuity(&v).unwrap();
+    // Cycle 0 starts on the source grid (auto_phase keeps t0 = 8.0).
+    assert_eq!(v.cycles[0].start, 8.0);
+    assert_eq!((v.cycles[0].pulses, v.cycles[0].steps), (12, 16));
+    assert!((v.cycles[0].duration - 2.0).abs() < 1e-9);
+    // Average rates: 6 Hz before the morph, 5.667 Hz after it (within 2 %).
+    let before = average_frequency(&v, 8.0, 12.0);
+    assert!((before - 6.0).abs() / 6.0 < 0.02, "{before}");
+    let after = average_frequency(&v, 21.0, 24.0);
+    assert!((after - FB_170).abs() / FB_170 < 0.02, "{after}");
+    // The last cycle is E(8,16) lasting 8 / 5.6667 s and contains the window end.
+    let last = v.cycles.last().unwrap();
+    assert_eq!((last.pulses, last.steps), (8, 16));
+    assert_eq!(last.pattern.ascii().to_lowercase(), "x.x.x.x.x.x.x.x.");
+    assert!((last.duration - 8.0 / FB_170).abs() < 1e-6, "{}", last.duration);
+    assert!((last.duration - 1.4118).abs() < 1e-3);
+    assert!(last.start < 24.0 && last.end() >= 24.0);
+    assert!(v.events.iter().all(|e| e.time >= 8.0 && e.time < 24.0));
+    assert!(v.events.windows(2).all(|w| w[1].time > w[0].time));
+    // The clock behind it: linear morph phase matches the closed form.
+    let clock = VoiceClock::new(&demo_request().morph, (13.0, 20.0));
+    assert!((clock.phase_at(20.0) - clock.phase_at(13.0) - rb_core::morph::phase_linear(6.0, FB_170, 7.0, 7.0)).abs() < 1e-6);
+    assert!((clock.phase_at(13.0) - 0.0).abs() < 1e-12);
+}
+
+#[test]
+fn locked_counter_from_primary_events() {
+    let cfg = TransitionConfig::default();
+    let primary = schedule_voice(&demo_request()).unwrap();
+    let req = CounterScheduleRequest {
+        config: cfg.secondary.clone(),
+        ratio: Ratio::default(),
+        rotation: 2,
+        window: (11.0, 23.5),
+        seed: 2,
+        context: PatternContext::default(),
+    };
+    let counter = schedule_locked_counter(&primary, &req).unwrap();
+    check_continuity(&counter).unwrap();
+    assert_eq!(counter.voice, VoiceId::Secondary);
+    assert_eq!(counter.cycles.len(), primary.cycles.len());
+    for (p, c) in primary.cycles.iter().zip(&counter.cycles) {
+        assert_eq!(p.index, c.index);
+        assert_eq!(p.start, c.start);
+        assert_eq!(p.duration, c.duration);
+        assert_eq!(p.steps, c.steps);
+        assert_eq!(c.pulses, ((p.pulses as f64 * 2.0 / 3.0).round() as u32).max(1));
+        assert_eq!(c.rotation, 2);
+        assert_eq!(c.voice, VoiceId::Secondary);
+        assert!((c.frequency_hz - p.frequency_hz).abs() < 1e-12 && c.progress == p.progress);
+    }
+    assert_eq!(counter.cycles[0].pulses, 8);
+    assert_eq!(counter.cycles[0].pattern.ascii().to_lowercase(), rb_rhythm::euclidean(8, 16, 2).unwrap().ascii());
+    // Events sit on the cycle's linear step grid, inside the window.
+    assert!(!counter.events.is_empty());
+    for e in &counter.events {
+        assert!(e.time >= 11.0 && e.time < 23.5);
+        let c = &counter.cycles[e.cycle as usize];
+        let expected = c.start + c.duration * e.step as f64 / c.steps as f64;
+        assert!((e.time - expected).abs() < 1e-9, "event at {} is off the locked grid", e.time);
+        assert!(c.pattern.steps[e.step as usize].active);
+    }
+    // Same as the grid-based counter outside the morph (where steps are uniform).
+    let grid = build_grid(&demo_grid()).unwrap();
+    let from_grid = counter_from_grid(&grid, &req).unwrap();
+    let a: Vec<_> = counter.events.iter().filter(|e| e.time < 12.0).collect();
+    let b: Vec<_> = from_grid.events.iter().filter(|e| e.time < 12.0).collect();
+    assert_eq!(a, b);
+    assert_eq!(counter.cycles, from_grid.cycles);
+    // Determinism and the Straight spec on the locked grid.
+    assert_eq!(schedule_locked_counter(&primary, &req).unwrap(), counter);
+    let mut straight = req.clone();
+    straight.config.rhythm = RhythmSpec::Straight;
+    let s = schedule_locked_counter(&primary, &straight).unwrap();
+    check_continuity(&s).unwrap();
+    assert_eq!((s.cycles[0].pulses, s.cycles[0].steps), (8, 8));
+    // Bad windows and bad primary cycles are errors, never panics.
+    assert!(schedule_locked_counter(&primary, &CounterScheduleRequest { window: (5.0, 4.0), ..req.clone() }).is_err());
+    let mut broken = primary.clone();
+    broken.cycles[0].duration = 0.0;
+    assert!(schedule_locked_counter(&broken, &req).is_err());
+    let empty = VoiceEvents::new(VoiceId::Primary);
+    let e = schedule_locked_counter(&empty, &req).unwrap();
+    assert!(e.events.is_empty() && e.cycles.is_empty());
+}
+
+#[test]
+fn end_phase_correction_through_schedule_voice() {
+    let plain = schedule_voice(&demo_request()).unwrap();
+    // Track B pulses deliberately 40 ms off the natural post-morph lattice.
+    let natural = plain.events.iter().find(|e| e.time >= 20.0).unwrap().time;
+    let offset = 0.04;
+    let mut req = demo_request();
+    req.end_phase_correction = true;
+    req.pulse_times_b = (-10..60).map(|k| natural + offset + k as f64 / FB_170).collect();
+    let v = schedule_voice(&req).unwrap();
+    check_continuity(&v).unwrap();
+    assert_eq!(v.events.len(), plain.events.len());
+    // The first event after the morph now sits on a B pulse (within 1 ms)...
+    let first_after = v.events.iter().find(|e| e.time >= 20.0).unwrap();
+    let d = req.pulse_times_b.iter().map(|p| (p - first_after.time).abs()).fold(f64::MAX, f64::min);
+    assert!(d < 0.001, "first post-morph event is {d} s from a B pulse");
+    // ...and so does every later one; nothing before the morph moved and the
+    // shift never exceeds half a pulse.
+    for (a, b) in plain.events.iter().zip(&v.events) {
+        let shift = b.time - a.time;
+        assert!(shift.abs() <= 0.5 / FB_170 + 1e-9);
+        if a.time <= 13.0 {
+            assert_eq!(a.time, b.time);
+        }
+        if b.time >= 20.0 {
+            let d = req.pulse_times_b.iter().map(|p| (p - b.time).abs()).fold(f64::MAX, f64::min);
+            assert!(d < 0.001, "event at {} is {d} s from a B pulse", b.time);
+        }
+    }
+    // Cycle boundaries were shifted consistently (durations recomputed).
+    for w in v.cycles.windows(2) {
+        assert!((w[0].end() - w[1].start).abs() < 1e-9);
+    }
+    // Without B pulses nothing changes.
+    let mut none = demo_request();
+    none.end_phase_correction = true;
+    assert_eq!(schedule_voice(&none).unwrap(), plain);
 }

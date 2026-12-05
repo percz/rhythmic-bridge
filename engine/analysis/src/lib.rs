@@ -2,14 +2,14 @@
 //!
 //! * Stage A (audible spectrum): the mono signal is resampled to
 //!   `AnalysisParams::sample_rate`, transformed with a Hann STFT
-//!   ([`stft`]) and split into frequency bands whose energy and onset
+//!   ([`stft()`]) and split into frequency bands whose energy and onset
 //!   (spectral flux) envelopes are computed ([`band_envelopes`]).
 //! * Stage B (rhythmic spectrum): each band's onset envelope is analysed for
 //!   periodicities between `min_hz` and `max_hz` (FFT magnitude combined with
 //!   the autocorrelation, averaged over overlapping windows;
-//!   [`periodicity`]). Peaks become [`rb_core::RhythmicComponent`]s with a
+//!   [`periodicity()`]). Peaks become [`rb_core::RhythmicComponent`]s with a
 //!   frequency, phase, confidence, onsets and harmonic flags; a tempo
-//!   estimate ([`estimate_bpm`]) and a chroma / key summary ([`chroma`])
+//!   estimate ([`estimate_bpm`]) and a chroma / key summary ([`chroma()`])
 //!   complete the [`rb_core::AnalysisResult`].
 //!
 //! The original audio is only read. All times in the result are seconds from
@@ -33,7 +33,7 @@ mod tests;
 pub use rb_core;
 
 pub use bands::{band_envelopes, flux_lead_frames, onset_depth_factor, BandEnvelopes};
-pub use chroma::{chroma, estimate_key, pitch_class_of_hz, KeyEstimate};
+pub use chroma::{chroma, estimate_key, note_pattern, pitch_class_of_hz, KeyEstimate};
 pub use components::{decimate_spectrum, describe_band, fold_accent_pattern, is_harmonic, max_pool, snr_confidence};
 pub use onsets::onset_peaks;
 pub use params::AnalysisParams;
@@ -48,6 +48,10 @@ use rb_core::{AnalysisResult, AudioBuffer, Band, BandAnalysis, RbError, RbResult
 
 /// Shortest region (seconds) that can be analysed.
 pub const MIN_REGION_SECONDS: f64 = 2.0;
+/// Lowest accepted sample rate of the source buffer (Hz). Anything below is
+/// not audio: the bands would lie above its Nyquist frequency, and
+/// upsampling it to the analysis rate would be very expensive.
+pub const MIN_SOURCE_SAMPLE_RATE: u32 = 1_000;
 
 /// Analyse `region` (track time, seconds; clamped to the buffer) of `buf`.
 ///
@@ -70,8 +74,11 @@ pub fn analyze_region(
     progress: &dyn Fn(f32),
 ) -> RbResult<AnalysisResult> {
     params.validate()?;
-    if buf.sample_rate == 0 {
-        return Err(RbError::invalid("audio buffer has a zero sample rate"));
+    if buf.sample_rate < MIN_SOURCE_SAMPLE_RATE {
+        return Err(RbError::invalid(format!(
+            "audio buffer sample rate {} Hz is below {MIN_SOURCE_SAMPLE_RATE} Hz",
+            buf.sample_rate
+        )));
     }
     if buf.channels == 0 {
         return Err(RbError::invalid("audio buffer has no channels"));
@@ -157,7 +164,11 @@ pub fn analyze_region(
     let bpm = estimate_bpm(&preliminary, &full.flux, frame_rate, params);
     progress(0.8);
 
-    let chroma = if params.compute_chroma { Some(chroma::chroma(&spec, params.sample_rate)) } else { None };
+    let mut chroma = if params.compute_chroma { Some(chroma::chroma(&spec, params.sample_rate)) } else { None };
+    // The note pattern needs the beat grid, so it follows the tempo estimate.
+    if let (Some(c), Some(b)) = (chroma.as_mut(), bpm.as_ref()) {
+        c.pattern = chroma::note_pattern(&spec, params.sample_rate, b.bpm, b.beat_phase_seconds);
+    }
     progress(0.9);
 
     let assembled = components::assemble(&source, region.len(), params, &work, bpm.as_ref());

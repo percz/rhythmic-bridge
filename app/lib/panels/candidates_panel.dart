@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../engine/engine.dart';
 import '../model/models.dart';
 import '../theme.dart';
+import '../widgets/midi_leds.dart';
 import '../widgets/panel_frame.dart';
 
 const _categoryLabels = {
@@ -27,7 +28,8 @@ const _featureColors = {
   'harmonic': Color(0xFF94A3B8),
 };
 
-/// Candidate list, "why this bridge" notes and the export section.
+/// Bridge out: MIDI out and the eight LEDs (first tab), the candidate list
+/// with "why this bridge" notes, and the export section.
 class CandidatesPanel extends StatelessWidget {
   const CandidatesPanel({super.key});
 
@@ -36,7 +38,7 @@ class CandidatesPanel extends StatelessWidget {
     final e = context.watch<EngineController>();
     final analysed = e.analysisA != null && e.analysisB != null;
     return PanelFrame(
-      title: 'Candidates and export',
+      title: 'Bridge out',
       actions: [
         TextButton.icon(
           onPressed: analysed && e.busy == null ? e.generateCandidates : null,
@@ -56,24 +58,46 @@ class CandidatesPanel extends StatelessWidget {
           style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
         ),
       ],
-      child: ListView(
-        children: [
-          if (!analysed)
-            const Padding(
-              padding: EdgeInsets.all(8),
-              child: Text('Analyse both tracks to generate candidates', style: TextStyle(color: RbColors.textFaint, fontSize: 11)),
-            )
-          else if (e.candidates.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(8),
-              child: Text('Press Generate to propose candidate bridges', style: TextStyle(color: RbColors.textFaint, fontSize: 11)),
-            )
-          else
-            for (final c in e.candidates) _CandidateCard(c: c, selected: c.id == e.selectedCandidateId),
-          if (e.plan != null) _WhyBox(notes: e.plan!.notes),
-          const Divider(height: 8),
-          const ExportSection(),
-        ],
+      child: DefaultTabController(
+        length: 3,
+        child: Column(
+          children: [
+            const TabBar(
+              isScrollable: true,
+              tabAlignment: TabAlignment.start,
+              labelStyle: TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+              unselectedLabelStyle: TextStyle(fontSize: 11),
+              labelPadding: EdgeInsets.symmetric(horizontal: 10),
+              tabs: [Tab(height: 26, text: 'MIDI out & LEDs'), Tab(height: 26, text: 'Candidates'), Tab(height: 26, text: 'Export')],
+            ),
+            const SizedBox(height: 6),
+            Expanded(
+              child: TabBarView(
+                children: [
+                  const MidiLedsSection(),
+                  ListView(
+                    children: [
+                      if (!analysed)
+                        const Padding(
+                          padding: EdgeInsets.all(8),
+                          child: Text('Analyse both tracks to generate candidates', style: TextStyle(color: RbColors.textFaint, fontSize: 11)),
+                        )
+                      else if (e.candidates.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.all(8),
+                          child: Text('Press Generate to propose candidate bridges', style: TextStyle(color: RbColors.textFaint, fontSize: 11)),
+                        )
+                      else
+                        for (final c in e.candidates) _CandidateCard(c: c, selected: c.id == e.selectedCandidateId),
+                      if (e.plan != null) _WhyBox(notes: e.plan!.notes),
+                    ],
+                  ),
+                  ListView(children: const [ExportSection()]),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

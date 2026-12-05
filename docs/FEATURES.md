@@ -48,14 +48,19 @@ See `docs/SINGLE_BRIDGE.md`. Works: relationship and approximations, grid offset
 |---|---|---|
 | Transport, seek, loop, preview volume, space bar | Works | Integration test: position advances while playing. |
 | Seven audition mixes | Works | All rendered in the integration test. |
+| Duck Track A and Track B under the bridge (sidechain compression) | Untested | Audition mix only; `ducking.depth_a_db` / `depth_b_db`, 0 = off. |
+| Bridge note matched to both tracks (common tone) | Untested | `single.match_note`, on by default; see MATHS.md §11. |
+| Hi-hat is always unpitched percussion | Untested | Enforced by `TransitionConfig::normalize` (MIDI note 42 by default); no pitch-mode choice in the UI. |
+| Snapping Rotation / Steps sliders and fitting bridge-note chips | Untested | `single.rotation_stops`, `step_stops`, `note_fits`; ⌥-drag or "any value" for free values; see MATHS.md §11–12. |
+| Eight LEDs (bridge family) and live MIDI out | Untested | "Bridge out" panel, first tab; LEDs show without MIDI; CoreMIDI or virtual port. |
 | Demo mode, presets, known/analyse switch, BPM fields | Works | Demo generates on first launch. |
 | Load WAV/AIFF/FLAC/MP3 per track | Partial | Engine and FFI tested; file dialog not exercised by a test. |
-| Waveform, analysis region drag, transition point | Partial | Drawn and wired; dragging not tested. |
+| Waveform, analysis region drag, transition point | Partial | Region always highlighted (outside dimmed); defaults to the last 4 bars of A and first 4 bars of B; dragging not tested. |
 | Component list, select for primary or secondary | Works | Widget test. |
 | Audition a component (click / filtered preview) | Partial | Engine tested; not listened to from the app. |
 | Manual rhythm entry (Hz) | Partial | Wired to the config; not tested from the UI. |
 | Rhythmic spectrum with band and unit switch, click a peak | Works | Widget test renders it. |
-| Circular rings with playhead, flashes, source ticks | Works | Matches the engine's cycle at the transport position (screenshots). |
+| Circular rings with playhead and flashes: Track A, primary, secondary, Track B | Works | Matches the engine's cycle at the transport position (screenshots). |
 | Tap/right-click a step to edit, steps/pulses/rotation, presets | Partial | Wired; tapping the ring is not covered by a test. |
 | Linear sequencer and absolute-time view | Partial | Cycle view verified in screenshots; absolute view not checked. |
 | Morph chart, scrubber, loop cycle/stage | Partial | Chart and scrubber shown; loop buttons not tested. |

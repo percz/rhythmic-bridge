@@ -160,8 +160,8 @@ pub fn resolve_source(
     };
 
     // ---- Timeline mapping
-    let region_a = a.map(|x| x.region).unwrap_or_else(|| tl.analysis_region_a(track_a_len));
-    let region_b = b.map(|x| x.region).unwrap_or_else(|| tl.analysis_region_b(track_b_len));
+    let region_a = a.map(|x| x.region).unwrap_or_else(|| tl.analysis_region_a(track_a_len, config.bpm_a));
+    let region_b = b.map(|x| x.region).unwrap_or_else(|| tl.analysis_region_b(track_b_len, config.bpm_b));
     let offset_a = tl.a_to_timeline(region_a.start, track_a_len);
     let offset_b = tl.b_to_timeline(region_b.start);
     let beat_phase = |x: Option<&AnalysisResult>| x.and_then(|r| r.bpm.as_ref()).map(|e| e.beat_phase_seconds);
@@ -223,8 +223,8 @@ pub fn resolve_source(
 pub fn analysis_region(config: &TransitionConfig, a_side: bool, analysis: Option<&AnalysisResult>, len: Option<f64>) -> Region {
     match analysis {
         Some(r) => r.region,
-        None if a_side => config.timeline.analysis_region_a(len),
-        None => config.timeline.analysis_region_b(len),
+        None if a_side => config.timeline.analysis_region_a(len, config.bpm_a),
+        None => config.timeline.analysis_region_b(len, config.bpm_b),
     }
 }
 

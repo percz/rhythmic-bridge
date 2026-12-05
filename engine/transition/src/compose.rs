@@ -23,6 +23,7 @@ pub fn compose(
     track_a_len: Option<f64>,
     track_b_len: Option<f64>,
 ) -> RbResult<TransitionPlan> {
+    let config = &config.normalized();
     config.validate()?;
     if config.algorithm == rb_core::BridgeAlgorithm::SingleEuclidean {
         return crate::single::compose_single(config, a, b, track_a_len, track_b_len);
@@ -64,9 +65,24 @@ pub fn compose(
         context: context.clone(),
         end_phase_correction: config.morph.end_phase_correction,
     })?;
-    let primary = voice_from_grid(&grid, &config.primary, VoiceId::Primary, p_win, config.seed)?;
+    let mut primary = voice_from_grid(&grid, &config.primary, VoiceId::Primary, p_win, config.seed)?;
 
     let mut notes = vec![src.how.clone()];
+    // Follow the tracks' notes (the same settings as the single bridge):
+    // every voice with a fixed pitch plays Track A's notes, then Track B's.
+    let fixed = |v: &rb_core::VoiceConfig| match v.pitch {
+        rb_core::PitchSpec::Fixed { note } => Some(note),
+        _ => None,
+    };
+    let follow = crate::harmony::follow_tracks(config, a, b, track_a_len);
+    let mut note_follow = None;
+    if let (Some(f), Some(note)) = (&follow, fixed(&config.primary)) {
+        f.apply(&mut primary, note);
+        notes.push(f.explanation(note));
+        note_follow = Some(f.summary(note));
+    } else if config.single.follow_tracks && fixed(&config.primary).is_some() {
+        notes.push(crate::harmony::NO_PITCH_ANALYSIS.to_string());
+    }
     let secondary_context = PatternContext { custom: config.secondary.custom_pattern.clone(), ..context };
     let (secondary, secondary_actual_ratio) = match &config.counter {
         CounterConfig::Locked { ratio, rotation } => {
@@ -194,7 +210,14 @@ pub fn compose(
         notes,
         single: None,
         gated: Vec::new(),
+        note_follow,
     };
+    // A pitched counter voice follows too, in its own register.
+    if let (Some(f), Some(note)) = (&follow, fixed(&config.secondary)) {
+        if let Some(v) = plan.voices.iter_mut().find(|v| v.voice == VoiceId::Secondary) {
+            f.apply(v, note);
+        }
+    }
     for n in plan_nudges(&plan) {
         plan.notes.push(n.note_line());
     }

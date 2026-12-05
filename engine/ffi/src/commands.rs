@@ -108,6 +108,53 @@ fn plan_summary(e: &Engine) -> Res {
     }))
 }
 
+/// MIDI output state: available ports, the open one, channel and lane notes.
+fn midi_status(e: &Engine) -> Res {
+    let ports = rb_midi::output_names().unwrap_or_default();
+    Ok(json!({
+        "ports": ports,
+        "virtual_port": rb_midi::virtual_supported().then_some(rb_midi::VIRTUAL_PORT),
+        "port": e.midi.as_ref().map(|m| m.port().to_string()),
+        "channel": e.midi_channel,
+        "notes": e.midi_notes,
+    }))
+}
+
+/// Configure MIDI output: `port` (a name, or null to close), optional
+/// `channel` (1..16) and `notes` (one per lane).
+fn set_midi(shared: &Shared, req: &Value) -> Res {
+    let mut e = lock(shared);
+    if let Some(c) = req.get("channel") {
+        let c = c.as_u64().filter(|c| (1..=16).contains(c)).ok_or("\"channel\" must be 1..16")?;
+        e.midi_channel = c as u8;
+    }
+    if let Some(n) = req.get("notes") {
+        let list = n.as_array().ok_or("\"notes\" must be a list")?;
+        if list.len() != rb_transition::LANE_COUNT {
+            return Err(format!("\"notes\" must have {} entries", rb_transition::LANE_COUNT));
+        }
+        for (i, v) in list.iter().enumerate() {
+            e.midi_notes[i] = v.as_u64().filter(|x| *x <= 127).ok_or("MIDI notes must be 0..127")? as u8;
+        }
+    }
+    if let Some(p) = req.get("port") {
+        match p.as_str() {
+            None => e.midi = None,
+            Some(name) => {
+                if e.midi.as_ref().map(|m| m.port()) != Some(name) {
+                    // Close the old port first (it releases its notes).
+                    e.midi = None;
+                    let clock = e.player.as_ref().map(|p| p.clock()).ok_or("no audio device: MIDI follows the audio transport")?;
+                    let schedule = e.midi_schedule();
+                    e.midi = Some(rb_midi::MidiOut::start(name, clock, schedule).map_err(s)?);
+                }
+            }
+        }
+    }
+    e.refresh_midi();
+    midi_status(&e)
+}
+
 /// Adopt an analysis result: store it, follow its BPM unless the user set one.
 fn adopt_analysis(e: &mut Engine, t: TrackId, a: AnalysisResult) {
     if !e.bpm_user_set[idx(t)] {
@@ -252,7 +299,8 @@ fn set_config(shared: &Shared, req: &Value) -> Res {
     let old = e.config.clone();
     let mut v = serde_json::to_value(&old).map_err(s)?;
     merge(&mut v, patch);
-    let cfg: TransitionConfig = serde_json::from_value(v).map_err(|x| format!("invalid config: {x}"))?;
+    let mut cfg: TransitionConfig = serde_json::from_value(v).map_err(|x| format!("invalid config: {x}"))?;
+    cfg.normalize();
     cfg.validate().map_err(s)?;
     if patch.get("bpm_a").is_some() {
         e.bpm_user_set[0] = true;
@@ -427,6 +475,9 @@ pub fn dispatch(shared: &Shared, jobs: &Arc<Jobs>, req: &Value) -> Reply {
         "set_config" => set_config(shared, req),
         "plan" => lock(shared).plan.as_ref().map(|p| json!(p)).ok_or_else(|| "there is no plan yet".into()),
         "plan_summary" => plan_summary(&lock(shared)),
+        "lanes" => lock(shared).plan.as_ref().map(|p| json!(rb_transition::led_lanes(p))).ok_or_else(|| "there is no plan yet".into()),
+        "midi_status" => midi_status(&lock(shared)),
+        "set_midi" => set_midi(shared, req),
         "render" | "set_mix" => text(req, "mix").and_then(|m| {
             let mode = MixMode::from_name(m).ok_or_else(|| format!("unknown mix \"{m}\""))?;
             let mut e = lock(shared);

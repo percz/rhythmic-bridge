@@ -224,6 +224,46 @@ fn buffers_are_handed_over_and_freed_by_the_owner() {
     assert_eq!(rig.shared.position(), 20);
 }
 
+/// The callback must never wait for the owner: while the owner holds the
+/// mailbox (a load in progress) it keeps playing the buffer it has — a
+/// blocking `lock()` would deadlock this single-threaded test — and the
+/// position it publishes never runs past the length the owner reports, even
+/// though the block it rendered came from the longer buffer it still holds.
+#[test]
+fn contended_mailbox_never_blocks_and_position_stays_within_the_loaded_length() {
+    let mut rig = Rig::with_ramp(100);
+    rig.shared.play();
+    assert_eq!(rig.indices(20), (0..20).collect::<Vec<_>>());
+    // The owner loads a shorter buffer and still holds the mailbox when the
+    // callback runs.
+    rig.shared.install(ramp(48_000, 60));
+    assert_eq!(rig.shared.loaded_frames(), Some(60));
+    let guard = rig.shared.lock_mailbox();
+    let mut out = vec![9.0f32; 64 * 2];
+    render(&rig.shared, &mut rig.local, &mut out, 2);
+    let got: Vec<i64> = out.chunks(2).map(|f| index(f[0])).collect();
+    assert_eq!(got, (20..84).collect::<Vec<_>>(), "keeps playing the buffer it holds");
+    assert!(rig.shared.pending.load(Ordering::Acquire), "the hand-over is still pending");
+    assert!(rig.shared.is_playing());
+    assert_eq!(rig.shared.position(), 60, "the clock never runs past the loaded length");
+    // Still contended: the old buffer runs out, and the stop is reported at
+    // the owner's length, not the old buffer's.
+    render(&rig.shared, &mut rig.local, &mut out, 2);
+    let got: Vec<i64> = out[..80].chunks(2).map(|f| index(f[0])).collect();
+    assert_eq!(got, (60..100).collect::<Vec<_>>());
+    assert!(out[80..].iter().all(|&v| v == 0.0), "silence after the old buffer's last frame");
+    assert_eq!((rig.shared.position(), rig.shared.is_playing()), (60, false));
+    drop(guard);
+    // The hand-over completes on the next block; the transport is stopped
+    // at the end of the new buffer and restarts cleanly.
+    assert!(rig.callback(8).iter().all(|&v| v == 0.0));
+    assert!(!rig.shared.pending.load(Ordering::Acquire));
+    assert_eq!((rig.shared.position(), rig.shared.is_playing()), (60, false));
+    rig.shared.play();
+    assert_eq!(rig.indices(3), vec![0, 1, 2]);
+    assert_eq!(rig.shared.position(), 3);
+}
+
 #[test]
 fn callback_never_allocates_or_frees() {
     let mut rig = Rig::with_ramp(300);

@@ -9,8 +9,10 @@ pub const ONSET_NEIGHBOURHOOD: usize = 3;
 
 /// Onset times in seconds: local maxima (±3 frames) that exceed both the
 /// local mean (±0.4 s) + 0.08·max and 0.1·max, with a minimum spacing of
-/// 50 ms. Non-finite values are treated as 0; a degenerate frame rate gives
-/// no onsets.
+/// 50 ms. Each time is refined to a fraction of a frame by parabolic
+/// interpolation through the peak and its two neighbours (at most ±½ frame),
+/// so a two-frame plateau is placed between its frames. Non-finite values
+/// are treated as 0; a degenerate frame rate gives no onsets.
 pub fn onset_peaks(flux: &[f32], frame_rate: f64) -> Vec<f64> {
     if !(frame_rate.is_finite() && frame_rate > 0.0) || flux.is_empty() {
         return Vec::new();
@@ -57,7 +59,19 @@ pub fn onset_peaks(flux: &[f32], frame_rate: f64) -> Vec<f64> {
         }
         picked.push((t, x));
     }
-    picked.into_iter().map(|(t, _)| t as f64 / frame_rate).collect()
+    let refine = |t: usize| -> f64 {
+        if t == 0 || t + 1 >= n {
+            return t as f64;
+        }
+        let (a, b, c) = (v[t - 1] as f64, v[t] as f64, v[t + 1] as f64);
+        let d = a - 2.0 * b + c;
+        if d.abs() < 1e-12 {
+            t as f64
+        } else {
+            t as f64 + (0.5 * (a - c) / d).clamp(-0.5, 0.5)
+        }
+    };
+    picked.into_iter().map(|(t, _)| refine(t) / frame_rate).collect()
 }
 
 #[cfg(test)]
@@ -74,7 +88,31 @@ mod tests {
         flux[303] = 0.9; // 30 ms later and larger → replaces 300
         flux[450] = 0.05; // below 0.1·max
         let peaks = onset_peaks(&flux, fr);
-        assert_eq!(peaks, vec![1.0, 3.03]);
+        assert_eq!(peaks.len(), 2, "{peaks:?}");
+        // The first peak leans towards its 0.6 neighbour: parabola through
+        // (0, 1.0, 0.6) → +0.214 frames; the second is symmetric.
+        assert!((peaks[0] - (1.0 + 0.5 * (0.0 - 0.6) / (0.0 - 2.0 + 0.6) / fr)).abs() < 1e-9, "{peaks:?}");
+        assert!((peaks[1] - 3.03).abs() < 1e-9, "{peaks:?}");
+    }
+
+    #[test]
+    fn plateaus_are_placed_between_their_frames() {
+        // A 3-frame-smoothed, fractionally delayed click: [0.72, 1, 1, 0.28]
+        // at frames 10..14 is centred at 11.5 frames.
+        let fr = 100.0;
+        let mut flux = vec![0.0f32; 200];
+        flux[10] = 0.72;
+        flux[11] = 1.0;
+        flux[12] = 1.0;
+        flux[13] = 0.28;
+        let peaks = onset_peaks(&flux, fr);
+        assert_eq!(peaks.len(), 1);
+        assert!((peaks[0] - 0.115).abs() < 1e-9, "{peaks:?}");
+        // Never more than half a frame, and edge peaks are not refined.
+        let mut edge = vec![0.0f32; 200];
+        edge[0] = 1.0;
+        edge[199] = 1.0;
+        assert_eq!(onset_peaks(&edge, fr), vec![0.0, 1.99]);
     }
 
     #[test]

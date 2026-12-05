@@ -112,9 +112,10 @@ pub fn plan(plan: &TransitionPlan) {
     if let Some(s) = &plan.single {
         println!(
             "Single bridge: E({},{}) rot {} (relationship {}/{}, grid offset {}), {:.3} s cycle, {:.1} ms steps, {:.4} Hz average (Track B reference {:.4} Hz), cycle origin {:.3} s",
-            s.pulses, s.steps, s.rotation, s.pulses, s.base_steps, s.grid_offset, s.cycle_seconds, s.step_seconds * 1000.0, s.bridge_hz, s.freq_b, s.cycle_origin
+            s.pulses, s.steps, s.rotation, s.relationship_pulses, s.base_steps, s.grid_offset, s.cycle_seconds, s.step_seconds * 1000.0, s.bridge_hz, s.freq_b, s.cycle_origin
         );
         println!("Reference layers: outgoing {} notes, incoming {} notes, {} gated", plan.source_a.events.len(), plan.source_b.events.len(), plan.gated.len());
+        println!("Fill: {} notes per cycle, {} notes in all", s.fill_pulses, plan.secondary().map(|v| v.events.len()).unwrap_or(0));
     }
     for v in &plan.voices {
         voice_cycles(v);

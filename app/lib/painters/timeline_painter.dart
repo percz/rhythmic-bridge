@@ -63,6 +63,8 @@ class TimelinePainter extends CustomPainter {
     _envelope(canvas, s, 0, lh, gainA, RbColors.trackA, null);
     final launch = plan.markers.where((m) => m.label == 'Track B launch').map((m) => m.time).firstOrNull ?? 0;
     _envelope(canvas, s, 1, lh, gainB, RbColors.trackB, launch);
+    // Single bridge: the fill shares the bridge lane, drawn behind it.
+    if (plan.single != null) _voice(canvas, s, 2, lh, plan.secondary, RbColors.secondary.withValues(alpha: 0.45), (0, 0));
     _voice(canvas, s, 2, lh, plan.primary, RbColors.primary, windows.$1);
     if (plan.single != null) {
       // Reference layers: outgoing (cyan) and incoming (purple); gated notes as faint ticks.

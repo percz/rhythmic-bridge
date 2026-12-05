@@ -12,6 +12,9 @@ use serde::{Deserialize, Serialize};
 // Timeline
 // ---------------------------------------------------------------------------
 
+/// Shortest automatic analysis region (seconds), whatever the BPM.
+pub const MIN_DEFAULT_ANALYSIS_SECONDS: f64 = 4.0;
+
 /// See `docs/ARCHITECTURE.md` §2. Stage times are relative to the transition
 /// start (`pre_roll` on the audition timeline).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -35,6 +38,10 @@ pub struct TimelineConfig {
     pub analysis_region_a: Option<Region>,
     /// Incoming analysis region in Track B time; `None` = auto.
     pub analysis_region_b: Option<Region>,
+    /// Length of the automatic analysis regions in beats of each track's
+    /// BPM (16 = four bars of 4/4): the last ones Track A plays, the first
+    /// ones Track B plays.
+    pub analysis_beats: f64,
     /// Audition-only gain envelope for Track A (times relative to transition start).
     pub gain_a: Envelope,
     /// Audition-only gain envelope for Track B (times relative to transition start).
@@ -56,6 +63,7 @@ impl Default for TimelineConfig {
             morph_end: 12.0,
             analysis_region_a: None,
             analysis_region_b: None,
+            analysis_beats: 16.0,
             gain_a: Envelope::new(&[(0.0, 1.0), (6.0, 1.0), (12.0, 0.35), (14.0, 0.0)]),
             gain_b: Envelope::new(&[(12.0, 0.6), (14.0, 1.0)]),
             stages: 5,
@@ -89,11 +97,19 @@ impl TimelineConfig {
         self.abs(self.b_launch)
     }
 
-    /// Track A time where the transition starts, given the track length.
+    /// Seconds after the transition start that Track A is heard: where its
+    /// gain envelope reaches silence for good, or the transition end.
+    pub fn a_audible_after_start(&self) -> f64 {
+        self.gain_a.end_of_sound().filter(|t| t.is_finite()).unwrap_or(self.duration).max(0.0)
+    }
+
+    /// Track A time where the transition starts, given the track length. By
+    /// default the end of Track A lines up with the end of its fade-out, so
+    /// the audition plays the end of the track, not its beginning.
     pub fn a_transition_time(&self, track_a_len: Option<f64>) -> f64 {
         match (self.a_transition_time, track_a_len) {
             (Some(t), _) => t.max(0.0),
-            (None, Some(len)) => (len - self.duration).max(0.0),
+            (None, Some(len)) => (len - self.a_audible_after_start()).max(0.0),
             (None, None) => 0.0,
         }
     }
@@ -113,31 +129,42 @@ impl TimelineConfig {
         self.b_launch_abs() + (b_time - self.b_start_time)
     }
 
-    /// Default outgoing analysis region in Track A time.
-    pub fn analysis_region_a(&self, track_a_len: Option<f64>) -> Region {
+    /// Length of a default analysis region: `analysis_beats` beats at `bpm`,
+    /// never shorter than `MIN_DEFAULT_ANALYSIS_SECONDS`.
+    pub fn default_analysis_seconds(&self, bpm: f64) -> f64 {
+        let bpm = if bpm.is_finite() && bpm > 0.0 { bpm } else { 120.0 };
+        let beats = if self.analysis_beats.is_finite() && self.analysis_beats > 0.0 { self.analysis_beats } else { 16.0 };
+        (beats * 60.0 / bpm).max(MIN_DEFAULT_ANALYSIS_SECONDS)
+    }
+
+    /// Default outgoing analysis region in Track A time: the last
+    /// `analysis_beats` beats (at `bpm_a`) that Track A plays before its
+    /// fade-out ends.
+    pub fn analysis_region_a(&self, track_a_len: Option<f64>, bpm_a: f64) -> Region {
         if let Some(r) = self.analysis_region_a {
             return match track_a_len {
                 Some(len) => r.clamp_to(len),
                 None => r,
             };
         }
-        let t = self.a_transition_time(track_a_len);
-        let r = Region::new(t - 24.0, t + 8.0);
+        let end = self.a_transition_time(track_a_len) + self.a_audible_after_start();
+        let r = Region::new(end - self.default_analysis_seconds(bpm_a), end);
         match track_a_len {
             Some(len) => r.clamp_to(len),
             None => Region::new(r.start.max(0.0), r.end),
         }
     }
 
-    /// Default incoming analysis region in Track B time.
-    pub fn analysis_region_b(&self, track_b_len: Option<f64>) -> Region {
+    /// Default incoming analysis region in Track B time: the first
+    /// `analysis_beats` beats (at `bpm_b`) from where Track B starts playing.
+    pub fn analysis_region_b(&self, track_b_len: Option<f64>, bpm_b: f64) -> Region {
         if let Some(r) = self.analysis_region_b {
             return match track_b_len {
                 Some(len) => r.clamp_to(len),
                 None => r,
             };
         }
-        let r = Region::new(self.b_start_time, self.b_start_time + 32.0);
+        let r = Region::new(self.b_start_time, self.b_start_time + self.default_analysis_seconds(bpm_b));
         match track_b_len {
             Some(len) => r.clamp_to(len),
             None => r,
@@ -266,6 +293,9 @@ pub struct RhythmSource {
 // ---------------------------------------------------------------------------
 // Instruments and pitch
 // ---------------------------------------------------------------------------
+
+/// General MIDI closed hi-hat, the MIDI note of a hi-hat voice.
+pub const HI_HAT_MIDI_NOTE: u8 = 42;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -708,6 +738,34 @@ impl Default for GatingConfig {
     }
 }
 
+/// How many notes the single bridge plays per cycle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum BridgeDensity {
+    /// The relationship's own pulse count: the average rate is Track B's reference.
+    #[default]
+    Reference,
+    /// The pulse count whose rate is nearest the geometric mean of the two
+    /// tracks' beat rates (between Track A's and Track B's beats per cycle).
+    Between,
+    /// The pulse count whose rate is nearest `density_bpm` notes per minute.
+    Target,
+}
+
+/// Which steps of the bridge's own grid the fill voice plays.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum FillMode {
+    /// Every step the bridge does not play: bridge + fill is one even pulse.
+    #[default]
+    Complement,
+    /// Every step of the grid.
+    EveryStep,
+    /// Every second step (an odd grid drops its last step, so the seam is a
+    /// long gap rather than a double hit).
+    EveryOther,
+}
+
 /// Settings of the single continuous Euclidean bridge.
 ///
 /// The bridge steps at Track A's selected rhythmic frequency `FA`; its
@@ -720,10 +778,8 @@ impl Default for GatingConfig {
 pub struct SingleBridgeConfig {
     /// Subdivisions per beat of Track A's reference (3 = eighth-note triplets).
     pub subdivision_a: u32,
-    /// Candidate subdivisions of Track B.
+    /// Candidate subdivisions of Track B; the one closest to `FA` is used.
     pub subdivisions_b: Vec<u32>,
-    /// Force a Track B subdivision; `None` picks the one closest to `FA`.
-    pub subdivision_b: Option<u32>,
     /// Divides Track B's reference rate (2 = half as fast).
     pub incoming_divider: u32,
     /// Use the detected components selected for the primary voice when
@@ -757,6 +813,46 @@ pub struct SingleBridgeConfig {
     pub exit_overlap: f64,
     /// Optional dynamic gating of the reference layers.
     pub gating: GatingConfig,
+    /// Set the bridge note (a fixed pitch) to the common tone of both
+    /// tracks' chroma, in the octave of the configured note. Falls back to
+    /// the configured note when either track has no chroma.
+    pub match_note: bool,
+    /// The bridge plays Track A's strongest notes (from its chroma), then
+    /// changes to Track B's. This and the three settings below also apply to
+    /// the morph algorithm's pitched voices. Takes precedence over `match_note`. Needs a
+    /// pitched bridge sound and a pitch analysis of the tracks; a track
+    /// without one keeps the configured note. The reference layers take
+    /// their own track's strongest note.
+    pub follow_tracks: bool,
+    /// How many of each track's strongest notes the bridge cycles through (1..6).
+    pub follow_notes: u32,
+    /// Play each track's own note pattern (the note found at that position
+    /// of its bars) where the analysis has one; steps without a clear note,
+    /// and tracks without a pattern, use the strongest notes in turn.
+    pub follow_pattern: bool,
+    /// Where the notes change: 0 = the earlier of Track A's exit and Track
+    /// B's launch, 1 = the later. With a gap between the tracks that is from
+    /// Track A's exit to Track B's launch.
+    pub note_change: f64,
+    /// Notes per cycle: from the relationship, between the two tracks' beat
+    /// rates, or nearest `density_bpm`. The cycle duration is unchanged.
+    pub density: BridgeDensity,
+    /// Notes per minute aimed for when `density` is `target`.
+    pub density_bpm: f64,
+    /// The fill voice is `TransitionConfig::secondary` (enabled, sound, level,
+    /// entrance / exit). It shares the bridge's cycle and step grid exactly.
+    pub fill_mode: FillMode,
+    /// Level (0..1) of the fill while a source track plays at full gain; it
+    /// rises to full level as the tracks' gain envelopes fall, so it is
+    /// loudest in the gap between Track A ending and Track B starting.
+    pub fill_under_tracks: f64,
+    /// Pick from both tracks: every bridge (and fill) note moves to the
+    /// nearest real pulse of Track A's rhythm or of Track B's full rhythm
+    /// (before the divider), preferring the track that is sounding: Track A's
+    /// pulses while it leads, Track B's once it has taken over, either in the
+    /// gap. The Euclidean pattern still chooses roughly where the notes go and
+    /// how many there are; the cycle and the note count are unchanged.
+    pub pick_from_tracks: bool,
     /// Outgoing reference voice (Track A's selected rhythm).
     pub outgoing: VoiceConfig,
     /// Incoming reference voice (Track B's rhythm after the divider).
@@ -782,7 +878,6 @@ impl Default for SingleBridgeConfig {
         SingleBridgeConfig {
             subdivision_a: 3,
             subdivisions_b: vec![1, 2, 3, 4, 6, 8],
-            subdivision_b: None,
             incoming_divider: 2,
             use_components: true,
             max_steps: 64,
@@ -796,6 +891,16 @@ impl Default for SingleBridgeConfig {
             entry_overlap: 8.0,
             exit_overlap: 0.0,
             gating: GatingConfig::default(),
+            match_note: true,
+            follow_tracks: false,
+            follow_notes: 3,
+            follow_pattern: true,
+            note_change: 1.0,
+            density: BridgeDensity::Reference,
+            density_bpm: 140.0,
+            fill_mode: FillMode::Complement,
+            fill_under_tracks: 0.4,
+            pick_from_tracks: false,
             // Outgoing reference: C4 while Track A leads.
             outgoing: reference("Outgoing reference", 60, -0.4, 0.0, 8.0),
             // Incoming reference: C3 from Track B's launch.
@@ -845,6 +950,64 @@ pub struct TransitionConfig {
     pub algorithm: BridgeAlgorithm,
     /// Settings of the single Euclidean bridge.
     pub single: SingleBridgeConfig,
+    /// Audition-only sidechain compression of Track A by the bridge.
+    pub ducking: DuckingConfig,
+}
+
+/// Sidechain compression ("ducking") of the source tracks, keyed by the
+/// bridge, in the audition mix only (Track A in `Full` and `TrackABridge`,
+/// Track B in `Full` and `TrackBBridge`). The source files are never changed.
+/// Whenever the bridge's level is above `threshold_db`, a track is turned
+/// down by `(level − threshold) · (1 − 1/ratio)` dB, capped at its own depth
+/// (`depth_a_db`, `depth_b_db`; 0 = off for that track). The detector is
+/// shared and looks `lookahead_ms` ahead so the bridge's transients are not
+/// masked.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DuckingConfig {
+    /// Largest gain reduction of Track A in dB (0 = off).
+    pub depth_a_db: f64,
+    /// Largest gain reduction of Track B in dB (0 = off).
+    pub depth_b_db: f64,
+    /// Bridge level (dBFS, peak) above which a track is turned down.
+    pub threshold_db: f64,
+    /// Compression ratio (≥ 1).
+    pub ratio: f64,
+    pub attack_ms: f64,
+    pub release_ms: f64,
+    pub lookahead_ms: f64,
+}
+
+impl Default for DuckingConfig {
+    fn default() -> Self {
+        DuckingConfig { depth_a_db: 0.0, depth_b_db: 0.0, threshold_db: -30.0, ratio: 4.0, attack_ms: 5.0, release_ms: 180.0, lookahead_ms: 5.0 }
+    }
+}
+
+impl DuckingConfig {
+    /// Whether a reduction of up to `depth_db` does anything.
+    pub fn is_active(&self, depth_db: f64) -> bool {
+        depth_db.is_finite() && depth_db > 0.0 && self.ratio.is_finite() && self.ratio > 1.0
+    }
+
+    pub fn validate(&self) -> RbResult<()> {
+        let finite = [self.depth_a_db, self.depth_b_db, self.threshold_db, self.ratio, self.attack_ms, self.release_ms, self.lookahead_ms]
+            .iter()
+            .all(|v| v.is_finite());
+        if !finite {
+            return Err(RbError::invalid("ducking values must be finite"));
+        }
+        if !(0.0..=60.0).contains(&self.depth_a_db) || !(0.0..=60.0).contains(&self.depth_b_db) {
+            return Err(RbError::invalid("ducking depths must be 0..60 dB"));
+        }
+        if self.ratio < 1.0 {
+            return Err(RbError::invalid("ducking.ratio must be at least 1"));
+        }
+        if self.attack_ms < 0.0 || self.release_ms < 0.0 || !(0.0..=100.0).contains(&self.lookahead_ms) {
+            return Err(RbError::invalid("ducking attack/release must be ≥ 0 and lookahead 0..100 ms"));
+        }
+        Ok(())
+    }
 }
 
 impl Default for TransitionConfig {
@@ -870,6 +1033,7 @@ impl TransitionConfig {
             seed: 1,
             algorithm: BridgeAlgorithm::default(),
             single: SingleBridgeConfig::default(),
+            ducking: DuckingConfig::default(),
         }
     }
 
@@ -890,7 +1054,8 @@ impl TransitionConfig {
         tl.pre_roll = pre;
         tl.duration = dur;
         tl.post_roll = 8.0 * cyc;
-        tl.a_transition_time = Some(pre); // Track A starts with the audition
+        // Track A's end lines up with its fade-out (the default placement).
+        tl.a_transition_time = None;
         tl.b_start_time = 0.0;
         tl.b_launch = 20.0 * cyc; // cycle 28
         tl.morph_start = 0.0;
@@ -907,7 +1072,17 @@ impl TransitionConfig {
         c.primary.exit = dur;
         c.primary.fade_in = 0.0;
         c.primary.fade_out = 0.0;
-        c.secondary.enabled = false;
+        // The fill: a hi-hat on the bridge's own grid, for as long as the bridge plays.
+        c.secondary.enabled = true;
+        c.secondary.label = "Hi-hat fill".into();
+        c.secondary.instrument = InstrumentSpec::hi_hat();
+        c.secondary.pitch = PitchSpec::Percussion { note: 42 };
+        c.secondary.accent_mode = AccentMode::None;
+        c.secondary.auto_phase = false;
+        c.secondary.entrance = 0.0;
+        c.secondary.exit = dur;
+        c.secondary.fade_in = 2.0 * cyc;
+        c.secondary.fade_out = 2.0 * cyc;
         c.single.entry_overlap = 4.0 * cyc;
         c.single.exit_overlap = 0.0;
         c.single.outgoing.entrance = -pre;
@@ -936,6 +1111,7 @@ impl TransitionConfig {
         self.timeline.validate()?;
         self.primary.validate("primary")?;
         self.secondary.validate("secondary")?;
+        self.ducking.validate()?;
         if self.morph.min_steps == 0 || self.morph.min_steps > 128 {
             return Err(RbError::invalid("morph.min_steps must be 1..128"));
         }
@@ -943,6 +1119,23 @@ impl TransitionConfig {
             return Err(RbError::invalid("morph.bar_beats must be positive"));
         }
         Ok(())
+    }
+
+    /// Settings that follow from others: a hi-hat is always unpitched
+    /// percussion (MIDI note 42, closed hi-hat, unless already percussion).
+    pub fn normalize(&mut self) {
+        for v in [&mut self.primary, &mut self.secondary, &mut self.single.outgoing, &mut self.single.incoming] {
+            if v.instrument.kind == InstrumentKind::HiHat && !matches!(v.pitch, PitchSpec::Percussion { .. }) {
+                v.pitch = PitchSpec::Percussion { note: HI_HAT_MIDI_NOTE };
+            }
+        }
+    }
+
+    /// Copy of the config with `normalize` applied.
+    pub fn normalized(&self) -> TransitionConfig {
+        let mut c = self.clone();
+        c.normalize();
+        c
     }
 
     pub fn voice(&self, id: crate::types::VoiceId) -> Option<&VoiceConfig> {
@@ -1124,14 +1317,21 @@ mod tests {
     #[test]
     fn track_time_mapping() {
         let t = TimelineConfig::default();
-        // Track A of 100 s: transition starts at 84 s, timeline 0 is A time 76 s.
-        assert_eq!(t.a_transition_time(Some(100.0)), 84.0);
-        assert_eq!(t.a_to_timeline(84.0, Some(100.0)), 8.0);
+        // Track A of 100 s, fading out 14 s after the transition start: the
+        // transition starts at 86 s so A's end meets the end of its fade.
+        assert_eq!(t.a_transition_time(Some(100.0)), 86.0);
+        assert_eq!(t.a_to_timeline(86.0, Some(100.0)), 8.0);
         assert_eq!(t.b_to_timeline(0.0), 20.0);
-        let ra = t.analysis_region_a(Some(100.0));
-        assert_eq!((ra.start, ra.end), (60.0, 92.0));
-        let rb = t.analysis_region_b(Some(10.0));
-        assert_eq!((rb.start, rb.end), (0.0, 10.0));
+        // Last 16 beats of A at 120 BPM (8 s), first 16 beats of B.
+        let ra = t.analysis_region_a(Some(100.0), 120.0);
+        assert_eq!((ra.start, ra.end), (92.0, 100.0));
+        let rb = t.analysis_region_b(Some(10.0), 120.0);
+        assert_eq!((rb.start, rb.end), (0.0, 8.0));
+        let rb = t.analysis_region_b(Some(100.0), 170.0);
+        assert!((rb.end - 16.0 * 60.0 / 170.0).abs() < 1e-9);
+        // Very fast tempo: never shorter than the minimum.
+        let rb = t.analysis_region_b(Some(100.0), 400.0);
+        assert_eq!(rb.end, MIN_DEFAULT_ANALYSIS_SECONDS);
         // Short track A: transition time clamps at 0.
         assert_eq!(t.a_transition_time(Some(5.0)), 0.0);
     }

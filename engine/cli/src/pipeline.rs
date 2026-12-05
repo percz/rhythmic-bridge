@@ -84,11 +84,11 @@ pub fn verify(dir: &Path) -> Res<bool> {
     // Morph: primary + counter = Bridge_Combined.wav.
     let single = dir.join("Generated_Layer.wav").exists();
     let (parts, c, what) = if single {
-        (
-            vec![read_wav(&dir.join("Reference_Outgoing.wav"))?, read_wav(&dir.join("Reference_Incoming.wav"))?],
-            read_wav(&dir.join("Generated_Layer.wav"))?,
-            "generated layer = outgoing + bridge + incoming",
-        )
+        let mut parts = vec![read_wav(&dir.join("Reference_Outgoing.wav"))?, read_wav(&dir.join("Reference_Incoming.wav"))?];
+        if dir.join("Bridge_02_Fill.wav").exists() {
+            parts.push(read_wav(&dir.join("Bridge_02_Fill.wav"))?);
+        }
+        (parts, read_wav(&dir.join("Generated_Layer.wav"))?, "generated layer = outgoing + bridge + fill + incoming")
     } else {
         (vec![read_wav(&dir.join("Bridge_02_Counter.wav"))?], read_wav(&dir.join("Bridge_Combined.wav"))?, "combined = primary + counter")
     };
@@ -110,7 +110,12 @@ pub fn verify(dir: &Path) -> Res<bool> {
     }
     let absolute = manifest.midi_timing_mode == "absolute_audio";
     let midis: Vec<(&str, Option<&rb_core::VoiceEvents>)> = if single {
-        vec![("Bridge_01_Primary.mid", plan.primary()), ("Reference_Outgoing.mid", Some(&plan.source_a)), ("Reference_Incoming.mid", Some(&plan.source_b))]
+        vec![
+            ("Bridge_01_Primary.mid", plan.primary()),
+            ("Bridge_02_Fill.mid", plan.secondary()),
+            ("Reference_Outgoing.mid", Some(&plan.source_a)),
+            ("Reference_Incoming.mid", Some(&plan.source_b)),
+        ]
     } else {
         vec![("Bridge_01_Primary.mid", plan.primary()), ("Bridge_02_Counter.mid", plan.secondary())]
     };

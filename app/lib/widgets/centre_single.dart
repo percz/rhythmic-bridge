@@ -31,10 +31,12 @@ class SingleRings extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _legend(RbColors.trackA, 'Track A reference (outer)'),
-              _legend(RbColors.primary, 'Euclidean bridge (middle)'),
-              _legend(RbColors.trackB, 'Track B reference (inner)'),
-              _legend(RbColors.textDim, 'hollow = gated · faint = not playing · ring = near a source'),
+              _legend(RbColors.trackA, 'Track A'),
+              _legend(RbColors.primary, 'Bridge'),
+              if (single.fillPulses > 0) _legend(RbColors.secondary, 'Fill'),
+              _legend(RbColors.trackB, 'Track B'),
+              _legend(RbColors.textFaint, 'Not played'),
+              _legend(RbColors.textDim, 'Near source', hollow: true),
             ],
           ),
         ),
@@ -42,7 +44,7 @@ class SingleRings extends StatelessWidget {
     );
   }
 
-  Widget _legend(Color c, String t) => Padding(
+  Widget _legend(Color c, String t, {bool hollow = false}) => Padding(
     padding: const EdgeInsets.only(bottom: 2),
     child: Row(
       mainAxisSize: MainAxisSize.min,
@@ -50,7 +52,12 @@ class SingleRings extends StatelessWidget {
         Container(
           width: 7,
           height: 7,
-          decoration: BoxDecoration(color: c, shape: BoxShape.circle),
+          decoration: hollow
+              ? BoxDecoration(
+                  border: Border.all(color: c),
+                  shape: BoxShape.circle,
+                )
+              : BoxDecoration(color: c, shape: BoxShape.circle),
         ),
         const SizedBox(width: 4),
         Text(t, style: const TextStyle(fontSize: 9, color: RbColors.textDim)),
@@ -87,9 +94,13 @@ class SingleReadout extends StatelessWidget {
           ),
           Text(pattern, style: style.copyWith(fontSize: 16, color: RbColors.text)),
           Text('${s.pulses} pulses · ${s.steps} steps', style: style),
-          Text('relationship ${s.pulses}/${s.baseSteps} · grid offset ${s.gridOffset >= 0 ? '+' : ''}${s.gridOffset}', style: style),
+          Text(
+            'relationship ${s.relationshipPulses}/${s.baseSteps} · grid offset ${s.gridOffset >= 0 ? '+' : ''}${s.gridOffset}',
+            style: style,
+          ),
           Text('cycle ${s.cycleSeconds.toStringAsFixed(3)} s · step ${(s.stepSeconds * 1000).toStringAsFixed(1)} ms', style: style),
-          Text('average ${s.bridgeHz.toStringAsFixed(3)} Hz', style: style),
+          Text('average ${s.bridgeHz.toStringAsFixed(3)} Hz · ${(s.bridgeHz * 60).round()} per minute', style: style),
+          if (s.fillPulses > 0) Text('fill ${s.fillPulses} per cycle', style: style.copyWith(color: RbColors.secondary)),
           Text('phase ${s.phaseSeconds.toStringAsFixed(3)} s · cycle ${cycle?.index ?? '-'}', style: style),
           const SizedBox(height: 8),
           Text('TRACK A ${s.freqA.toStringAsFixed(3)} Hz', style: style.copyWith(color: RbColors.trackA)),

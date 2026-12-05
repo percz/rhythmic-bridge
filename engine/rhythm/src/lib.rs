@@ -9,6 +9,8 @@
 
 // `!(x > 0.0)` is deliberate: it is true for NaN (see rb-core).
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
+// Every public item is documented; `cargo clippy -- -D warnings` enforces it.
+#![warn(missing_docs)]
 
 pub mod align;
 pub mod bjorklund;

@@ -214,12 +214,14 @@ fn manifest_says_where_everything_goes_and_coarse_midi_is_flagged() {
     let dir = temp_dir("manifest");
     let report = export_bundle(&plan, &rendered, None, &[], &dir, &ExportConfig::default(), Some(60.0)).unwrap();
     let m: BridgeManifest = rb_export::read_json(&dir.join("bridge_manifest.json")).unwrap();
-    // Track A is 60 s and the transition lasts 16 s: stems start at 44 s of
-    // Track A and Track B launches 12 s later.
-    assert_eq!(m.place_at_track_a_seconds, 44.0);
+    // Track A is 60 s and its fade-out ends 14 s after the transition start,
+    // so the stems start at 46 s of Track A and Track B launches 12 s later.
+    let place = plan.config.timeline.a_transition_time(Some(60.0));
+    assert_eq!(m.place_at_track_a_seconds, place);
+    assert_eq!(place, 60.0 - plan.config.timeline.a_audible_after_start());
     assert_eq!(m.track_b_launch_offset_seconds, 12.0);
     assert_eq!((m.sample_rate, m.bits, m.midi_ppqn), (48_000, 24, 960));
-    assert!(m.notes.iter().any(|n| n.contains("44.000 s of Track A") && n.contains("12.000 s")), "{:?}", m.notes);
+    assert!(m.notes.iter().any(|n| n.contains(&format!("{place:.3} s of Track A")) && n.contains("12.000 s")), "{:?}", m.notes);
     for mode in ["fixed_host_tempo", "tempo_map", "absolute_audio"] {
         assert!(m.midi_timing_explanation.contains(mode), "{mode} is not explained");
     }
@@ -309,4 +311,153 @@ fn a_failing_export_writes_nothing() {
         assert!(export_bundle(p, &rendered, None, &[], &dir, cfg, None).is_err());
         assert!(!dir.exists(), "a failed export left files behind in {}", dir.display());
     }
+}
+
+#[test]
+fn user_tempo_points_follow_the_origin_when_the_bundle_moves_it() {
+    use rb_export::rb_core::TempoPoint;
+    // A tempo step 2 s after the transition start, given relative to the
+    // requested origin (the transition start, 8 s on the timeline).
+    let points = vec![TempoPoint { time: 0.0, bpm: 100.0 }, TempoPoint { time: 2.0, bpm: 100.0 }, TempoPoint { time: 2.0, bpm: 150.0 }];
+    let mut plan = plan();
+    // The primary enters 1 s before the transition, so the bundle moves the
+    // origin to the audition start: the tempo step must still land at 10 s.
+    plan.voices[0].events.insert(0, NoteEvent { voice: VoiceId::Primary, time: 7.0, duration: 0.1, note: 69, ..Default::default() });
+    let rendered = bridge(&plan, 0.25, 0.125);
+    let dir = temp_dir("tempo-origin");
+    let cfg = ExportConfig { midi_mode: MidiTimingMode::TempoMap { points: Some(points) }, strudel: false, ..Default::default() };
+    let report = export_bundle(&plan, &rendered, None, &[], &dir, &cfg, None).unwrap();
+    assert_eq!(report.manifest.origin, "audition_start");
+    assert!(report.warnings.iter().any(|w| w.contains("audition start")), "{:?}", report.warnings);
+    let pts = report.manifest.midi_tempo_points.clone().unwrap();
+    let times: Vec<f64> = pts.iter().map(|p| p.time).collect();
+    assert_eq!(times, vec![8.0, 10.0, 10.0], "tempo points must be shifted with the origin");
+    // The file's own tempo map says the same: 100 BPM until 10 s, then 150 BPM.
+    let bytes = std::fs::read(dir.join("Bridge_01_Primary.mid")).unwrap();
+    let smf = midly::Smf::parse(&bytes).unwrap();
+    let ppqn = match smf.header.timing {
+        midly::Timing::Metrical(p) => f64::from(p.as_int()),
+        _ => panic!("metrical timing expected"),
+    };
+    let mut tick = 0u64;
+    let mut tempos = Vec::new();
+    for ev in &smf.tracks[0] {
+        tick += u64::from(ev.delta.as_int());
+        if let midly::TrackEventKind::Meta(midly::MetaMessage::Tempo(us)) = ev.kind {
+            tempos.push((tick, 60_000_000.0 / f64::from(us.as_int())));
+        }
+    }
+    let step = tempos.iter().find(|(_, bpm)| (bpm - 150.0).abs() < 0.01).expect("a 150 BPM event");
+    // 10 s at 100 BPM = 16.667 beats.
+    assert!((step.0 as f64 / ppqn - 10.0 * 100.0 / 60.0).abs() < 1e-3, "150 BPM starts at beat {}", step.0 as f64 / ppqn);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A single-bridge plan: outgoing reference, bridge, incoming reference.
+fn single_plan() -> TransitionPlan {
+    use rb_export::rb_core::SingleBridgeSummary;
+    let hit = |voice, time, note| NoteEvent { voice, time, duration: 0.1, note, ..Default::default() };
+    let mut p = plan();
+    p.config = TransitionConfig::single_bridge_demo(120.0, 170.0);
+    p.voices.truncate(1);
+    p.source_a = VoiceEvents { voice: VoiceId::SourceA, events: vec![hit(VoiceId::SourceA, 0.5, 60), hit(VoiceId::SourceA, 8.5, 60)], cycles: Vec::new() };
+    p.source_b = VoiceEvents { voice: VoiceId::SourceB, events: vec![hit(VoiceId::SourceB, 10.0, 48)], cycles: Vec::new() };
+    p.single = Some(SingleBridgeSummary::default());
+    p
+}
+
+#[test]
+fn single_bridge_reference_layers_are_validated_and_kept_whole() {
+    let plan = single_plan();
+    let primary = impulses(&plan.voices[0], plan.total_duration, 0.25);
+    let outgoing = impulses(&plan.source_a, plan.total_duration + 1.0, 0.5); // 1 s longer than the plan
+    let incoming = impulses(&plan.source_b, plan.total_duration, 0.5);
+    // The combined layer is as long as the plan; the outgoing layer overruns it.
+    let mut combined = AudioBuffer::silent(RATE, 2, primary.frames());
+    for (i, c) in combined.data.iter_mut().enumerate() {
+        *c = primary.data[i] + outgoing.data[i] + incoming.data[i];
+    }
+    let good = RenderedBridge {
+        sample_rate: RATE,
+        primary,
+        secondary: AudioBuffer::silent(RATE, 2, 0),
+        combined,
+        outgoing,
+        incoming,
+    };
+    let dir = temp_dir("single");
+    let cfg = ExportConfig { strudel: false, ..Default::default() };
+    let report = export_bundle(&plan, &good, None, &[], &dir, &cfg, Some(60.0)).unwrap();
+    let n = names(&report);
+    for f in ["Bridge_01_Primary.wav", "Reference_Outgoing.wav", "Reference_Incoming.wav", "Generated_Layer.wav", "Reference_Outgoing.mid", "Reference_Incoming.mid", "Bridge_01_Primary.mid", "Bridge_Combined.mid"] {
+        assert!(n.contains(&f.to_string()), "{f} missing from {n:?}");
+    }
+    assert!(!n.contains(&"Bridge_02_Counter.wav".to_string()));
+    // The longest layer sets the common length; nothing is cut.
+    let out = read_wav(&dir.join("Reference_Outgoing.wav")).unwrap();
+    let gen = read_wav(&dir.join("Generated_Layer.wav")).unwrap();
+    let prim = read_wav(&dir.join("Bridge_01_Primary.wav")).unwrap();
+    assert_eq!(out.frames(), 13 * RATE as usize, "the 13 s outgoing layer must not be cut to the plan length");
+    assert_eq!(gen.frames(), out.frames());
+    assert_eq!(prim.frames(), out.frames());
+    assert_eq!(nonzero_frames(&out), vec![RATE as usize / 2, 8 * RATE as usize + RATE as usize / 2]);
+    assert!(!report.warnings.iter().any(|w| w.contains("not the plain sum")), "{:?}", report.warnings);
+    // The manifest lists every voice that got a file, references included.
+    let keys: Vec<&str> = report.manifest.voices.iter().map(|v| v.voice.as_str()).collect();
+    assert_eq!(keys, vec!["source_a", "primary", "source_b"], "{keys:?}");
+    assert_eq!(report.manifest.voices[0].event_count, 2);
+    assert_eq!(report.manifest.voices[2].midi_note, 48);
+    // Reference layers are checked like the other stems.
+    let nan = RenderedBridge { outgoing: AudioBuffer::from_mono(RATE, vec![f32::NAN; 3]), ..good.clone() };
+    assert!(export_bundle(&plan, &nan, None, &[], &dir, &cfg, None).is_err(), "a NaN reference layer must be rejected");
+    let wrong_rate = RenderedBridge { incoming: AudioBuffer::silent(RATE / 2, 2, 10), ..good.clone() };
+    assert!(export_bundle(&plan, &wrong_rate, None, &[], &dir, &cfg, None).is_err(), "a reference layer at another rate must be rejected");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn stale_files_of_the_other_layout_are_flagged() {
+    let dir = temp_dir("stale");
+    let morph = plan();
+    let rendered = bridge(&morph, 0.25, 0.125);
+    let cfg = ExportConfig { strudel: false, ..Default::default() };
+    export_bundle(&morph, &rendered, None, &[], &dir, &cfg, None).unwrap();
+    assert!(dir.join("Bridge_02_Counter.wav").exists());
+    let single = single_plan();
+    let empty = AudioBuffer::silent(RATE, 2, 0);
+    let single_rendered = RenderedBridge {
+        sample_rate: RATE,
+        primary: impulses(&single.voices[0], single.total_duration, 0.25),
+        secondary: empty.clone(),
+        combined: empty,
+        outgoing: impulses(&single.source_a, single.total_duration, 0.5),
+        incoming: impulses(&single.source_b, single.total_duration, 0.5),
+    };
+    let report = export_bundle(&single, &single_rendered, None, &[], &dir, &cfg, None).unwrap();
+    for stale in ["Bridge_02_Counter.wav", "Bridge_02_Counter.mid"] {
+        assert!(
+            report.warnings.iter().any(|w| w.contains(stale) && w.contains("earlier export")),
+            "{stale} from the earlier morph export is not flagged: {:?}",
+            report.warnings
+        );
+    }
+    let report = export_bundle(&morph, &rendered, None, &[], &dir, &cfg, None).unwrap();
+    for stale in ["Reference_Outgoing.wav", "Generated_Layer.wav", "Reference_Incoming.mid"] {
+        assert!(
+            report.warnings.iter().any(|w| w.contains(stale) && w.contains("earlier export")),
+            "{stale} from the earlier single export is not flagged: {:?}",
+            report.warnings
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn klang_options_are_serialisable_like_every_public_type() {
+    use rb_export::KlangOptions;
+    let json = serde_json::to_string(&KlangOptions::default()).unwrap();
+    let back: KlangOptions = serde_json::from_str(&json).unwrap();
+    assert_eq!(back, KlangOptions::default());
+    let partial: KlangOptions = serde_json::from_str("{}").unwrap();
+    assert_eq!(partial.voices_per_part, 8);
 }

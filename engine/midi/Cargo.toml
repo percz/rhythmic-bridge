@@ -1,0 +1,11 @@
+[package]
+name = "rb-midi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+rb-core.workspace = true
+rb-audio.workspace = true
+serde.workspace = true
+midir.workspace = true

@@ -274,7 +274,11 @@ fn render_plan_stems_share_origin_length_and_sum_exactly() {
 /// mix is not touched by the limiter.
 #[test]
 fn audition_modes_and_limiter_transparency() {
-    let plan = busy_plan();
+    let mut plan = busy_plan();
+    // Pin Track A's placement (transition at A time 14 s, so the 30 s track
+    // ends at the transition end, 24 s) so the frame arithmetic below does
+    // not depend on rb-core's default placement.
+    plan.config.timeline.a_transition_time = Some(14.0);
     let bridge = render_plan(&plan, SR);
     // Full-scale "masters": the limiter must leave a lone track bit-exact.
     let mut a = demo::track_a(120.0, 30.0, SR);
@@ -285,7 +289,7 @@ fn audition_modes_and_limiter_transparency() {
     let mix = |mode| audition_mix(&plan, &bridge, Some(&a), Some(&b), mode, SR).unwrap();
     let sr = SR as usize;
 
-    // Track A alone: a0 = 30 - 16 - 8 = 6 s, bit-exact copy of the source.
+    // Track A alone: a0 = 14 - 8 = 6 s, bit-exact copy of the source.
     let ta = mix(MixMode::TrackA);
     assert_eq!(ta.frames(), 32 * sr);
     assert!(ta.data[..24 * sr * 2] == a.data[6 * sr * 2..], "Track A mode is a bit-exact copy");
@@ -569,5 +573,170 @@ fn audition_placement_edge_cases() {
             assert!(mix.is_finite(), "{mode:?} with {bad}");
         }
         assert!(render_plan(&p, SR).combined.is_finite());
+    }
+}
+
+/// `mix_into` must refuse a sample rate the synthesiser cannot handle (zero
+/// or above `MAX_SAMPLE_RATE`) instead of trying to allocate for it: a 4 GHz
+/// buffer with an offset of an hour would ask for terabytes.
+#[test]
+fn mix_into_rejects_unusable_sample_rates() {
+    for rate in [0u32, u32::MAX, crate::instruments::MAX_SAMPLE_RATE + 1] {
+        let mut dst = AudioBuffer::silent(rate, 2, 4);
+        let src = AudioBuffer::from_mono(rate, vec![0.5; 4]);
+        assert!(matches!(mix_into(&mut dst, &src, 0.0, 1.0), Err(rb_core::RbError::Audio(_))), "rate {rate}");
+        assert_eq!(dst.frames(), 4, "rate {rate}: untouched");
+    }
+    let mut dst = AudioBuffer::silent(crate::instruments::MAX_SAMPLE_RATE, 2, 4);
+    let src = AudioBuffer::from_mono(crate::instruments::MAX_SAMPLE_RATE, vec![0.5; 4]);
+    mix_into(&mut dst, &src, 0.0, 1.0).unwrap();
+}
+
+/// A ducking threshold that is not a number must switch the ducking off,
+/// not duck every frame at full depth.
+#[test]
+fn ducking_with_non_finite_threshold_is_off() {
+    let mut key = AudioBuffer::silent(SR, 2, SR as usize);
+    key.data.iter_mut().for_each(|v| *v = 0.5);
+    let mut cfg = rb_core::DuckingConfig { threshold_db: f64::NAN, ..Default::default() };
+    assert!(ducking_gains(&key, &cfg, 12.0, key.frames()).is_none());
+    cfg.threshold_db = f64::NEG_INFINITY;
+    assert!(ducking_gains(&key, &cfg, 12.0, key.frames()).is_none());
+    cfg.threshold_db = -30.0;
+    assert!(ducking_gains(&key, &cfg, 12.0, key.frames()).is_some());
+}
+
+/// Requirement 5: the two "track with the bridge" modes are that source
+/// through its audition envelope plus the primary stem, ducking reduces the
+/// source where the bridge sounds (Full / TrackABridge / TrackBBridge only),
+/// and neither the stems nor the source-only modes are touched by it.
+#[test]
+fn track_with_bridge_modes_and_ducking_in_the_mix() {
+    let sr = SR as usize;
+    let mut plan = TransitionPlan { config: TransitionConfig::demo(120.0, 170.0), total_duration: 32.0, transition_start: 8.0, ..Default::default() };
+    plan.config.timeline.a_transition_time = Some(24.0);
+    // Primary: 0.25 over 10..12 s; secondary: 0.1 over 26..28 s.
+    let mut primary = AudioBuffer::silent(SR, 2, 32 * sr);
+    primary.data[10 * sr * 2..12 * sr * 2].iter_mut().for_each(|v| *v = 0.25);
+    let mut secondary = AudioBuffer::silent(SR, 2, 32 * sr);
+    secondary.data[26 * sr * 2..28 * sr * 2].iter_mut().for_each(|v| *v = 0.1);
+    let mut combined = primary.clone();
+    combined.data.iter_mut().zip(&secondary.data).for_each(|(c, s)| *c += s);
+    let bridge = RenderedBridge { sample_rate: SR, primary, secondary, combined, ..Default::default() };
+    let mut a = AudioBuffer::silent(SR, 2, 40 * sr);
+    a.data.iter_mut().for_each(|v| *v = 0.5);
+    let mut b = AudioBuffer::silent(SR, 2, 20 * sr);
+    b.data.iter_mut().for_each(|v| *v = -0.4);
+    let mix = |plan: &TransitionPlan, mode| audition_mix(plan, &bridge, Some(&a), Some(&b), mode, SR).unwrap();
+    let ga = |t: f64| plan.config.timeline.gain_a.value_at(t - 8.0) as f32;
+    let gb = |t: f64| plan.config.timeline.gain_b.value_at(t - 8.0) as f32;
+
+    // No ducking (default): A through gain_a + primary only.
+    let ab = mix(&plan, MixMode::TrackABridge);
+    assert_eq!(ab.frames(), 32 * sr);
+    assert!((ab.sample(11 * sr, 0) - (0.5 * ga(11.0) + 0.25)).abs() < 1e-6, "A + primary at 11 s");
+    assert!((ab.sample(20 * sr + 5, 1) - 0.5 * ga(20.0)).abs() < 1e-3, "A fading at 20 s, no B");
+    assert_eq!(ab.sample(27 * sr, 0), 0.0, "no secondary, A silent after its fade");
+    let bb = mix(&plan, MixMode::TrackBBridge);
+    assert_eq!(bb.sample(11 * sr, 0), 0.25, "primary alone before B launches");
+    assert!((bb.sample(21 * sr, 0) + 0.4 * gb(21.0)).abs() < 1e-3, "B through gain_b");
+    assert_eq!(bb.sample(27 * sr, 1), -0.4, "no secondary; B at unity");
+
+    // Ducking A by 12 dB: Full and TrackABridge reduce A under the bridge.
+    let mut ducked = plan.clone();
+    ducked.config.ducking.depth_a_db = 12.0;
+    let floor = rb_core::db_to_gain(-12.0);
+    for mode in [MixMode::Full, MixMode::TrackABridge] {
+        let m = mix(&ducked, mode);
+        // Well inside the bridge block the reduction has settled at the cap.
+        let under = m.sample(11 * sr, 0);
+        assert!((under - (0.5 * floor + 0.25)).abs() < 2e-3, "{mode:?}: A ducked under the bridge: {under}");
+        // Well before the bridge (and before the 5 ms lookahead) A is untouched.
+        assert!((m.sample(9 * sr, 0) - 0.5).abs() < 1e-6, "{mode:?}: A untouched before the bridge");
+        // Away from the bridge the ducked mix equals the same mix with a silent bridge.
+        let m_silent = audition_mix(&ducked, &silent_bridge(32 * sr), Some(&a), Some(&b), mode, SR).unwrap();
+        assert!(m.data[..9 * sr * 2] == m_silent.data[..9 * sr * 2], "{mode:?}: identical before the bridge");
+        assert!(m.data[13 * sr * 2..26 * sr * 2] == m_silent.data[13 * sr * 2..26 * sr * 2], "{mode:?}: identical once the duck has released (before the secondary)");
+    }
+    // Source-only modes and B are not ducked by depth_a_db.
+    assert!(mix(&ducked, MixMode::TrackA) == mix(&plan, MixMode::TrackA));
+    assert!(mix(&ducked, MixMode::Crossfade) == mix(&plan, MixMode::Crossfade));
+    assert!(mix(&ducked, MixMode::TrackBBridge) == mix(&plan, MixMode::TrackBBridge));
+    // Ducking B by its own depth, keyed by the combined stem in Full.
+    let mut ducked_b = plan.clone();
+    ducked_b.config.ducking.depth_b_db = 6.0;
+    let full = mix(&ducked_b, MixMode::Full);
+    let under = full.sample(27 * sr, 0);
+    let want = -0.4 * rb_core::db_to_gain(-6.0) + 0.1;
+    assert!((under - want).abs() < 2e-3, "B ducked under the secondary in Full: {under} vs {want}");
+    assert!((full.sample(25 * sr, 0) + 0.4).abs() < 1e-6, "B untouched away from the bridge");
+}
+
+/// Mixer solo rule for every rendered voice: soloing the single bridge's
+/// reference layer silences the others, and a soloed reference is heard.
+#[test]
+fn solo_on_a_reference_layer_follows_the_mixer_rule() {
+    let mut plan = busy_plan();
+    plan.config.algorithm = rb_core::BridgeAlgorithm::SingleEuclidean;
+    plan.single = Some(rb_core::SingleBridgeSummary::default());
+    plan.source_a = voice(&[1.0, 2.0, 3.0], VoiceId::SourceA, 0.05);
+    plan.source_b = voice(&[21.0, 22.0], VoiceId::SourceB, 0.05);
+    let all = render_plan(&plan, SR);
+    assert!(all.outgoing.peak() > 0.0 && all.incoming.peak() > 0.0 && all.primary.peak() > 0.0);
+    plan.config.single.outgoing.solo = true;
+    let solo = render_plan(&plan, SR);
+    assert!(solo.outgoing.peak() > 0.0, "the soloed reference is heard");
+    assert_eq!(solo.primary.peak(), 0.0);
+    assert_eq!(solo.secondary.peak(), 0.0);
+    assert_eq!(solo.incoming.peak(), 0.0);
+    assert!(solo.combined == solo.outgoing);
+    // Soloing the primary silences the references too.
+    plan.config.single.outgoing.solo = false;
+    plan.config.primary.solo = true;
+    let p = render_plan(&plan, SR);
+    assert!(p.primary.peak() > 0.0 && p.outgoing.peak() == 0.0 && p.incoming.peak() == 0.0);
+    // Without the single bridge, a reference solo flag has no effect.
+    plan.single = None;
+    plan.config.primary.solo = false;
+    plan.config.single.outgoing.solo = true;
+    let m = render_plan(&plan, SR);
+    assert!(m.primary.peak() > 0.0 && m.secondary.peak() > 0.0 && m.outgoing.is_empty());
+}
+
+/// The instrument recipe an external mirror (Klang Studio) needs is public.
+#[test]
+fn instrument_recipe_constants_are_public() {
+    use crate::envelope::{DECAY_SHAPE, RELEASE_SHAPE};
+    use crate::instruments::{HIHAT_FIRST_EDGE_SECONDS, HIHAT_LEVEL_WINDOW_SECONDS, HIHAT_TARGET_RMS, NOISE_GAIN_PROBE_SAMPLES, NOISE_PERC_TARGET_RMS};
+    use std::hint::black_box as bb;
+    assert!((bb(RELEASE_SHAPE) - 1e4f64.ln()).abs() < 1e-12);
+    assert!(bb(DECAY_SHAPE) > 0.0 && bb(HIHAT_TARGET_RMS) > 0.0 && bb(NOISE_PERC_TARGET_RMS) > 0.0);
+    assert_eq!(bb(HIHAT_FIRST_EDGE_SECONDS).len(), bb(crate::instruments::HIHAT_FREQS_HZ).len());
+    assert!(bb(HIHAT_LEVEL_WINDOW_SECONDS) > 0.0 && bb(NOISE_GAIN_PROBE_SAMPLES) > 0);
+}
+
+/// Tiny sample rates collapse every window, delay and one-shot to zero or
+/// one sample; nothing may panic and nothing may be non-finite.
+#[test]
+fn tiny_sample_rates_do_not_panic() {
+    let plan = busy_plan();
+    for sr in [1u32, 2, 7, 50] {
+        for kind in InstrumentKind::ALL {
+            let spec = InstrumentSpec::for_kind(kind);
+            assert!(render_one_shot(&spec, 60, 100, sr).is_finite(), "{kind:?} at {sr}");
+            let mut cfg = dry(kind);
+            cfg.instrument.reverb = 0.5;
+            assert!(render_voice(&voice(&[0.0, 0.3, 2.0], VoiceId::Primary, 0.5), &cfg, sr, 3.0).is_finite(), "{kind:?} voice at {sr}");
+        }
+        let bridge = render_plan(&plan, sr);
+        assert!(bridge.combined.is_finite() && bridge.combined.frames() >= 32 * sr as usize, "plan at {sr}");
+        let a = demo::track_a(120.0, 9.0, sr);
+        let b = demo::track_b(170.0, 9.0, sr);
+        assert!(a.is_finite() && b.is_finite() && a.frames() == 9 * sr as usize, "demo at {sr}");
+        for mode in MixMode::ALL {
+            let mix = audition_mix(&plan, &bridge, Some(&a), Some(&b), mode, sr).unwrap();
+            assert!(mix.is_finite() && mix.frames() == bridge.combined.frames(), "{mode:?} at {sr}");
+        }
+        assert!(!demo::known_components_a(120.0, 9.0).is_empty());
     }
 }

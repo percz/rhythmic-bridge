@@ -4,7 +4,7 @@
 use crate::instruments::{synth_one_shot, velocity_to_amplitude, MAX_SAMPLE_RATE};
 use crate::reverb;
 use rb_core::{
-    db_to_gain, AudioBuffer, EnvPoint, Envelope, MixMode, NoteEvent, RbError, RbResult, RenderedBridge, TransitionPlan, VoiceConfig,
+    db_to_gain, AudioBuffer, DuckingConfig, EnvPoint, Envelope, MixMode, NoteEvent, RbError, RbResult, RenderedBridge, TransitionPlan, VoiceConfig,
     VoiceEvents, VoiceId,
 };
 use std::f64::consts::FRAC_PI_2;
@@ -207,12 +207,16 @@ fn seconds_to_frame(seconds: f64, sample_rate: u32) -> i64 {
 /// Add `src` into `dst` starting at destination time `offset_seconds`
 /// (a negative offset skips the start of `src`), scaled by `gain`. A mono
 /// source is upmixed to the destination's channels and `dst` grows to fit.
-/// Fails with `RbError::Audio` when the sample rates differ or a buffer has
-/// no channels, and with `RbError::InvalidParameter` for a non-finite offset
-/// or gain or an offset beyond `MAX_OFFSET_SECONDS`.
+/// Fails with `RbError::Audio` when the sample rates differ, the rate is zero
+/// or above `MAX_SAMPLE_RATE` (an hour at 4 GHz would be terabytes) or a
+/// buffer has no channels, and with `RbError::InvalidParameter` for a
+/// non-finite offset or gain or an offset beyond `MAX_OFFSET_SECONDS`.
 pub fn mix_into(dst: &mut AudioBuffer, src: &AudioBuffer, offset_seconds: f64, gain: f32) -> RbResult<()> {
     if src.sample_rate != dst.sample_rate {
         return Err(RbError::Audio(format!("cannot mix {} Hz audio into a {} Hz buffer", src.sample_rate, dst.sample_rate)));
+    }
+    if dst.sample_rate == 0 || dst.sample_rate > MAX_SAMPLE_RATE {
+        return Err(RbError::Audio(format!("unsupported sample rate {} Hz", dst.sample_rate)));
     }
     if dst.channels == 0 || src.channels == 0 {
         return Err(RbError::Audio("cannot mix a buffer without channels".into()));
@@ -336,13 +340,69 @@ pub fn fade_edges(buf: &mut AudioBuffer, fade_seconds: f64) {
     }
 }
 
+/// Per-frame gain (0..1] that a sidechain compressor keyed by `key` applies,
+/// for `frames` destination frames (key frame `i` ↔ destination frame `i`).
+/// The detector is a peak follower over all channels with separate attack
+/// and release, read `lookahead_ms` ahead; the reduction above the threshold
+/// is `(level − threshold) · (1 − 1/ratio)` dB, capped at `depth_db` (one track's depth).
+/// Returns `None` when that depth is off, the threshold is not a finite
+/// number, or the key is silent or empty.
+pub fn ducking_gains(key: &AudioBuffer, cfg: &DuckingConfig, depth_db: f64, frames: usize) -> Option<Vec<f32>> {
+    if !cfg.is_active(depth_db) || !cfg.threshold_db.is_finite() || key.channels == 0 || key.sample_rate == 0 || key.is_empty() || frames == 0 {
+        return None;
+    }
+    let sr = key.sample_rate as f64;
+    let ch = key.channels as usize;
+    let coeff = |ms: f64| -> f64 {
+        let n = ms.max(0.0) * 1e-3 * sr;
+        if n < 1.0 {
+            1.0
+        } else {
+            1.0 - (-1.0 / n).exp()
+        }
+    };
+    let (att, rel) = (coeff(cfg.attack_ms), coeff(cfg.release_ms));
+    let look = (cfg.lookahead_ms.clamp(0.0, 100.0) * 1e-3 * sr).round() as usize;
+    let slope = 1.0 - 1.0 / cfg.ratio;
+    let mut env = vec![0.0f64; key.frames()];
+    let mut e = 0.0f64;
+    for (f, slot) in env.iter_mut().enumerate() {
+        let lvl = key.data[f * ch..(f + 1) * ch].iter().fold(0.0f32, |m, v| if v.is_finite() { m.max(v.abs()) } else { m }) as f64;
+        e += (if lvl > e { att } else { rel }) * (lvl - e);
+        *slot = e;
+    }
+    let mut any = false;
+    let gains: Vec<f32> = (0..frames)
+        .map(|f| {
+            // Past the key's end the key is silent: no reduction.
+            if f >= env.len() {
+                return 1.0;
+            }
+            let level = env[(f + look).min(env.len() - 1)];
+            if level <= 0.0 {
+                return 1.0;
+            }
+            let over = 20.0 * level.log10() - cfg.threshold_db;
+            if over <= 0.0 {
+                return 1.0;
+            }
+            any = true;
+            db_to_gain(-(over * slope).min(depth_db))
+        })
+        .collect();
+    any.then_some(gains)
+}
+
 /// Render the two bridge stems of a plan at `sample_rate`, plus their exact
 /// sum. All three buffers have the same frame count (at least
-/// `ceil(plan.total_duration · sample_rate)`). If any bridge voice is soloed
-/// the other voice is rendered silent. No limiting is applied.
+/// `ceil(plan.total_duration · sample_rate)`). Mixer solo rule: if any
+/// rendered voice is soloed (primary, secondary, or the single bridge's
+/// outgoing / incoming reference when `plan.single` is set) every voice
+/// that is not soloed is rendered silent. No limiting is applied.
 pub fn render_plan(plan: &TransitionPlan, sample_rate: u32) -> RenderedBridge {
     let cfg = &plan.config;
-    let any_solo = cfg.primary.solo || cfg.secondary.solo;
+    let refs = plan.single.is_some();
+    let any_solo = cfg.primary.solo || cfg.secondary.solo || (refs && (cfg.single.outgoing.solo || cfg.single.incoming.solo));
     let effective = |v: &VoiceConfig| -> VoiceConfig {
         if any_solo && !v.solo {
             VoiceConfig { mute: true, ..v.clone() }
@@ -356,7 +416,7 @@ pub fn render_plan(plan: &TransitionPlan, sample_rate: u32) -> RenderedBridge {
     let mut primary = render_voice(plan.primary().unwrap_or(&empty_primary), &effective(&cfg.primary), sample_rate, total);
     let mut secondary = render_voice(plan.secondary().unwrap_or(&empty_secondary), &effective(&cfg.secondary), sample_rate, total);
     // The single bridge also renders its outgoing and incoming reference layers.
-    let (mut outgoing, mut incoming) = if plan.single.is_some() {
+    let (mut outgoing, mut incoming) = if refs {
         (
             render_voice(&plan.source_a, &effective(&cfg.single.outgoing), sample_rate, total),
             render_voice(&plan.source_b, &effective(&cfg.single.incoming), sample_rate, total),
@@ -364,7 +424,6 @@ pub fn render_plan(plan: &TransitionPlan, sample_rate: u32) -> RenderedBridge {
     } else {
         (AudioBuffer::new(sample_rate, 2), AudioBuffer::new(sample_rate, 2))
     };
-    let refs = plan.single.is_some();
     let mut frames = primary.frames().max(secondary.frames());
     if refs {
         frames = frames.max(outgoing.frames()).max(incoming.frames());
@@ -468,10 +527,16 @@ pub fn audition_mix(
             ((t - fade_start) / (fade_end - fade_start)).clamp(0.0, 1.0)
         }
     };
+    let duck_cfg = &plan.config.ducking;
     if let (Some(a), true) = (track_a, matches!(mode, MixMode::TrackA | MixMode::Crossfade | MixMode::Full | MixMode::TrackABridge)) {
         let a0 = tl.a_time_at_timeline_zero(Some(a.duration_seconds()));
         let dst_start = seconds_to_frame(-a0, sample_rate);
         let curve = GainCurve::new(&tl.gain_a);
+        // Sidechain compression of A by the bridge stem it is heard with.
+        let duck = match (mode, stem) {
+            (MixMode::Full | MixMode::TrackABridge, Some(s)) if s.sample_rate == sample_rate => ducking_gains(s, duck_cfg, duck_cfg.depth_a_db, frames),
+            _ => None,
+        };
         let gain: Box<dyn Fn(usize) -> f32> = match mode {
             // cos(π/2) is 6e-17 in floating point, not 0: force silence once the fade is over.
             MixMode::Crossfade => Box::new(move |f| {
@@ -482,7 +547,10 @@ pub fn audition_mix(
                     (r * FRAC_PI_2).cos() as f32
                 }
             }),
-            MixMode::Full | MixMode::TrackABridge => Box::new(move |f| curve.value_at(f as f64 / sr - transition_start) as f32),
+            MixMode::Full | MixMode::TrackABridge => Box::new(move |f| {
+                let d = duck.as_ref().and_then(|g| g.get(f).copied()).unwrap_or(1.0);
+                curve.value_at(f as f64 / sr - transition_start) as f32 * d
+            }),
             _ => Box::new(|_| 1.0),
         };
         place(&mut out, a, dst_start, 0, &gain);
@@ -491,9 +559,17 @@ pub fn audition_mix(
         let dst_start = seconds_to_frame(tl.b_launch_abs(), sample_rate);
         let src_start = seconds_to_frame(tl.b_start_time, sample_rate);
         let curve = GainCurve::new(&tl.gain_b);
+        // Sidechain compression of B by the bridge stem it is heard with.
+        let duck = match (mode, stem) {
+            (MixMode::Full | MixMode::TrackBBridge, Some(s)) if s.sample_rate == sample_rate => ducking_gains(s, duck_cfg, duck_cfg.depth_b_db, frames),
+            _ => None,
+        };
         let gain: Box<dyn Fn(usize) -> f32> = match mode {
             MixMode::Crossfade => Box::new(move |f| (ramp(f) * FRAC_PI_2).sin() as f32),
-            MixMode::Full | MixMode::TrackBBridge => Box::new(move |f| curve.value_at(f as f64 / sr - transition_start) as f32),
+            MixMode::Full | MixMode::TrackBBridge => Box::new(move |f| {
+                let d = duck.as_ref().and_then(|g| g.get(f).copied()).unwrap_or(1.0);
+                curve.value_at(f as f64 / sr - transition_start) as f32 * d
+            }),
             _ => Box::new(|_| 1.0),
         };
         place(&mut out, b, dst_start, src_start, &gain);
@@ -527,6 +603,30 @@ mod tests {
 
     fn first_audible(buf: &AudioBuffer) -> Option<usize> {
         (0..buf.frames()).find(|&f| buf.sample(f, 0).abs() > 1e-4 || buf.sample(f, 1).abs() > 1e-4)
+    }
+
+    #[test]
+    fn ducking_follows_the_key_and_respects_depth() {
+        // Key: silence for 0.5 s, then a 0 dBFS block for 0.5 s, then silence.
+        let mut key = AudioBuffer::silent(SR, 2, SR as usize * 2);
+        for f in SR as usize / 2..SR as usize {
+            key.data[f * 2] = 1.0;
+            key.data[f * 2 + 1] = -1.0;
+        }
+        let off = DuckingConfig::default();
+        assert!(ducking_gains(&key, &off, off.depth_a_db, key.frames()).is_none(), "depth 0 is off");
+        let cfg = off;
+        let g = ducking_gains(&key, &cfg, 9.0, key.frames()).expect("active");
+        assert_eq!(g.len(), key.frames());
+        assert_eq!(g[1000], 1.0, "no reduction before the key");
+        // 30 dB over the threshold at 4:1 wants 22.5 dB, capped at 9 dB.
+        let floor = db_to_gain(-9.0);
+        assert!((g[SR as usize * 3 / 4] - floor).abs() < 1e-3, "{}", g[SR as usize * 3 / 4]);
+        assert!(g.iter().all(|&x| x >= floor - 1e-6 && x <= 1.0));
+        // Lookahead: the reduction starts just before the key does.
+        assert!(g[SR as usize / 2 - 10] < 1.0);
+        // Release: recovered well after the key stops.
+        assert!(g[SR as usize * 2 - 1] > 0.99);
     }
 
     #[test]
@@ -723,7 +823,10 @@ mod tests {
 
     /// 32 s plan with a bridge constant at 0.25 over 10..12 s only.
     fn mix_fixture() -> (TransitionPlan, RenderedBridge, AudioBuffer, AudioBuffer) {
-        let plan = TransitionPlan { config: TransitionConfig::demo(120.0, 170.0), total_duration: 32.0, transition_start: 8.0, ..Default::default() };
+        let mut plan = TransitionPlan { config: TransitionConfig::demo(120.0, 170.0), total_duration: 32.0, transition_start: 8.0, ..Default::default() };
+        // Pin the Track A placement explicitly so the expected numbers below do
+        // not depend on rb-core's default (`A.duration − a_audible`).
+        plan.config.timeline.a_transition_time = Some(24.0);
         let mut primary = AudioBuffer::silent(SR, 2, 32 * SR as usize);
         for f in 10 * SR as usize..12 * SR as usize {
             primary.data[f * 2] = 0.25;

@@ -51,6 +51,11 @@ pub struct Engine {
     pub render_rate: u32,
     pub player: Option<Player>,
     pub loop_state: (bool, f64, f64),
+    /// Live MIDI output of the LED lanes (None = off).
+    pub midi: Option<rb_midi::MidiOut>,
+    /// MIDI channel 1..=16 and one note per lane.
+    pub midi_channel: u8,
+    pub midi_notes: [u8; rb_transition::LANE_COUNT],
 }
 
 pub fn idx(track: TrackId) -> usize {
@@ -77,6 +82,9 @@ impl Engine {
             render_rate,
             player,
             loop_state: (false, 0.0, 0.0),
+            midi: None,
+            midi_channel: 10,
+            midi_notes: rb_transition::DEFAULT_LANE_NOTES,
         }
     }
 
@@ -95,8 +103,8 @@ impl Engine {
     /// The region a track is analysed over (config override or default).
     pub fn default_region(&self, t: TrackId) -> Region {
         match t {
-            TrackId::A => self.config.timeline.analysis_region_a(self.track_len(t)),
-            TrackId::B => self.config.timeline.analysis_region_b(self.track_len(t)),
+            TrackId::A => self.config.timeline.analysis_region_a(self.track_len(t), self.config.bpm_a),
+            TrackId::B => self.config.timeline.analysis_region_b(self.track_len(t), self.config.bpm_b),
         }
     }
 
@@ -123,7 +131,26 @@ impl Engine {
         )?;
         self.bridge = Some(rb_synthesis::render_plan(&plan, self.render_rate));
         self.plan = Some(plan);
+        self.refresh_midi();
         self.load_mix()
+    }
+
+    /// The MIDI schedule of the current plan: every lane's hits on its note.
+    pub fn midi_schedule(&self) -> rb_midi::Schedule {
+        let mut events = Vec::new();
+        if let Some(plan) = self.plan.as_ref() {
+            for (lane, note) in rb_transition::led_lanes(plan).iter().zip(self.midi_notes) {
+                events.extend(lane.hits.iter().map(|h| rb_midi::MidiEvent { time: h.time, duration: h.duration, note, velocity: h.velocity }));
+            }
+        }
+        rb_midi::Schedule { channel: self.midi_channel, events }
+    }
+
+    /// Send the current plan's lanes to the MIDI output, if one is open.
+    pub fn refresh_midi(&self) {
+        if let Some(m) = self.midi.as_ref() {
+            m.set_schedule(self.midi_schedule());
+        }
     }
 
     /// Build the audition mix for `mix_mode` and load it into the player,

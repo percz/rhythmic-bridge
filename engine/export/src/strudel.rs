@@ -1,7 +1,7 @@
 //! Strudel (<https://strudel.cc>) code generation.
 //!
 //! The snippet sets `setcps(1)` so one Strudel cycle is one second, then
-//! builds every bridge voice as a `stepcat` (alias `timeCat`) whose weights are seconds: the
+//! builds every bridge voice as a `timeCat` (alias `stepcat`) whose weights are seconds: the
 //! voice's leading silence, then one segment per cycle (`euclidRot(k, n, r)`
 //! for Euclidean cycles, `struct("x*k")` for straight ones and an explicit
 //! `struct("x ~ x ...")` otherwise), with silence for any gap between cycles.
@@ -12,12 +12,14 @@
 //! silence. Steps that would start before time 0 are dropped the same way, so
 //! a voice that enters during the pre-roll keeps its real timing.
 //! The whole voice is `.slow(total)` where `total` is the sum of the weights,
-//! so each segment lasts exactly its real duration. Pitched voices get
-//! `.note(...)`; synth sounds get a short decay; gains follow `gain_db`. The
-//! modifiers follow `.slow(...)` so they run in real seconds: an arpeggio is
-//! written as `.note("<a3 c4 ...>")`, which advances one note per second (one
-//! Strudel cycle), an approximation of the per-hit arpeggio in the stem and
-//! MIDI.
+//! so each segment lasts exactly its real duration. Fixed-pitch voices get
+//! `.note(...)` after `.slow(...)`; an arpeggiated voice is written per hit
+//! inside each cycle (`note("a4 ~ c5 ...").s(...)`, one token per step, from
+//! the events' own notes) so it plays exactly what the stem and the MIDI
+//! play. Synth sounds get a short decay; gains follow `gain_db`. Step times
+//! within a cycle are uniform, which is exact outside the morph window and
+//! within a few milliseconds inside it (the sequencer spaces steps by phase,
+//! which curves slightly while the frequency ramps).
 //!
 //! The `euclidRot` rotation is derived from the cycle's actual step pattern:
 //! the smallest `r` for which the Bjorklund pattern moved `r` steps later
@@ -84,10 +86,38 @@ pub fn note_name(midi: u8) -> String {
 
 /// Bjorklund's algorithm: `pulses` onsets spread as evenly as possible over
 /// `steps` steps, starting with an onset (E(3,8) = `x..x..x.`). Used to
-/// recognise Euclidean cycles. Delegates to `rb-rhythm`, whose recursion is
-/// identical to Strudel's `bjorklund` in `euclid.mjs`.
+/// recognise Euclidean cycles. This is the Tidal/Strudel formulation
+/// (repeatedly pairing the shorter list of groups with the longer one), the
+/// same recursion as Strudel's `bjorklund` in `euclid.mjs` and as
+/// `rb-rhythm::bjorklund`, kept local so that this crate depends on `rb-core`
+/// only. `pulses` beyond `steps` is treated as `steps`.
 pub(crate) fn bjorklund(pulses: u32, steps: u32) -> Vec<bool> {
-    rb_rhythm::bjorklund(pulses.min(steps), steps).unwrap_or_default()
+    let steps = steps as usize;
+    let pulses = (pulses as usize).min(steps);
+    let mut counts = (pulses, steps - pulses);
+    let mut xs: Vec<Vec<bool>> = vec![vec![true]; counts.0];
+    let mut ys: Vec<Vec<bool>> = vec![vec![false]; counts.1];
+    while counts.0.min(counts.1) > 1 {
+        let (ons, offs) = counts;
+        if ons > offs {
+            // "left": the first `offs` groups absorb the remainder groups.
+            let tail = xs.split_off(offs);
+            for (x, y) in xs.iter_mut().zip(ys.iter()) {
+                x.extend_from_slice(y);
+            }
+            ys = tail;
+            counts = (offs, ons - offs);
+        } else {
+            // "right": every group absorbs one of the first `ons` remainder groups.
+            let tail = ys.split_off(ons);
+            for (x, y) in xs.iter_mut().zip(ys.iter()) {
+                x.extend_from_slice(y);
+            }
+            ys = tail;
+            counts = (ons, offs - ons);
+        }
+    }
+    xs.into_iter().flatten().chain(ys.into_iter().flatten()).collect()
 }
 
 /// The smallest rotation `r` (steps to the right, i.e. later) for which the
@@ -335,7 +365,7 @@ fn write_block(out: &mut String, var: &str, title: &str, segments: &[Segment], m
     }
     let total: f64 = round_weight(segments.iter().map(|s| s.weight).sum());
     let _ = writeln!(out, "// {title}: {} segments, {total:.3} s", segments.len());
-    let _ = writeln!(out, "const {var} = stepcat(");
+    let _ = writeln!(out, "const {var} = timeCat(");
     for (i, s) in segments.iter().enumerate() {
         let comma = if i + 1 < segments.len() { "," } else { "" };
         let _ = writeln!(out, "  [{:.6}, {}]{comma} // {}", s.weight, s.expr, comment_text(&s.comment));
@@ -370,7 +400,7 @@ pub fn strudel_code(plan: &TransitionPlan, opts: &StrudelOptions) -> String {
         plan.transition_start,
         cfg.timeline.b_launch
     );
-    let _ = writeln!(out, "// Each voice is a stepcat of its cycles weighted in seconds, slowed to its real length.");
+    let _ = writeln!(out, "// Each voice is a timeCat of its cycles weighted in seconds, slowed to its real length.");
     let _ = writeln!(out, "// Paste into https://strudel.cc and press play.");
     let _ = writeln!(out, "setcps(1) // one cycle = one second");
     if opts.use_samples {
@@ -451,9 +481,9 @@ mod tests {
     use crate::testutil::{synthetic_plan, FREQ_B, ORIGIN};
     use rb_core::{ArpPattern, InstrumentSpec, NoteEvent, Step};
 
-    /// Weights of the `const <var> = stepcat(` block.
+    /// Weights of the `const <var> = timeCat(` block.
     fn weights(code: &str, var: &str) -> Vec<f64> {
-        let start = code.find(&format!("const {var} = stepcat(")).unwrap();
+        let start = code.find(&format!("const {var} = timeCat(")).unwrap();
         code[start..]
             .lines()
             .skip(1)
@@ -463,7 +493,7 @@ mod tests {
     }
 
     fn slow_value(code: &str, var: &str) -> f64 {
-        let start = code.find(&format!("const {var} = stepcat(")).unwrap();
+        let start = code.find(&format!("const {var} = timeCat(")).unwrap();
         let block = &code[start..];
         let at = block.find(".slow(").unwrap() + 6;
         block[at..].split(')').next().unwrap().parse().unwrap()
@@ -474,7 +504,7 @@ mod tests {
         let plan = synthetic_plan();
         let code = strudel_code(&plan, &StrudelOptions::default());
         assert!(code.contains("setcps(1)"));
-        assert!(code.contains("stepcat("));
+        assert!(code.contains("timeCat("));
         assert!(code.contains("euclidRot(12, 16, 0)"));
         assert!(code.contains("euclidRot(8, 16, 0)"));
         assert!(code.contains("s(\"triangle\")"));

@@ -13,7 +13,7 @@
 //! asked for: the owner always wins and the callback's update is dropped.
 
 use std::fmt;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{fence, AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -149,7 +149,12 @@ impl Shared {
             start: self.loop_start.load(Ordering::Acquire),
             end: self.loop_end.load(Ordering::Acquire),
         };
-        (self.loop_seq.load(Ordering::Acquire) == before).then_some(setting)
+        // The three loads above must be complete before the sequence is
+        // re-read: an acquire *load* only orders what follows it, so without
+        // this fence they could be satisfied after the check and a torn
+        // range could pass as consistent.
+        fence(Ordering::Acquire);
+        (self.loop_seq.load(Ordering::Relaxed) == before).then_some(setting)
     }
 
     /// Where `stop` and a `play` from the end put the position: the start
@@ -580,8 +585,9 @@ fn output_sample(sample: f32, gain: f32) -> f32 {
 /// Output frame `i` of this call is buffer frame `position + i`, wrapped
 /// from the loop end to the loop start when a loop is active (the position
 /// never rests on the loop end); after the last frame of the buffer the rest
-/// of the block is silence, the position is left at the buffer length and
-/// the transport stops in that same callback.
+/// of the block is silence, the position is left at the buffer length (never
+/// past the length the owner has loaded) and the transport stops in that
+/// same callback.
 fn render<T>(shared: &Shared, local: &mut CallbackState, out: &mut [T], out_channels: usize)
 where
     T: SizedSample + FromSample<f32>,
@@ -663,8 +669,12 @@ where
     }
     // Publish the advance (and the stop at the end of the buffer) only if
     // the owner did not issue a command meanwhile: play/pause/stop/seek/load
-    // always win over the callback.
-    let advanced = if finished { frames } else { PLAYING_BIT | pos };
+    // always win over the callback. The owner may have loaded a shorter
+    // buffer while this block rendered (the hand-over is picked up at the
+    // start of a block), so the position is capped at the length the owner
+    // reports: the clock never runs past `duration_samples()`.
+    let limit = shared.loaded_len.load(Ordering::Acquire);
+    let advanced = if finished { frames.min(limit) } else { PLAYING_BIT | pos.min(limit) };
     let _ = shared.state.compare_exchange(word, advanced, Ordering::AcqRel, Ordering::Relaxed);
 }
 

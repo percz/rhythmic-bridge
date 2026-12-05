@@ -292,11 +292,15 @@ pub(crate) fn periodicity_detail(envelope: &[f32], frame_rate: f64, params: &Ana
     }
 }
 
-/// Phase of a periodicity: `Σ (env[n] − mean)·exp(−i·2π·f·n / frame_rate)`
-/// over the whole envelope (the mean is removed so that the DC level of the
-/// envelope does not leak into the line); the returned time (within
-/// `[0, 1/f)`) is where the envelope is maximal, `(−arg / (2π f)) mod period`.
-/// A click train at `0.1 + k·T` gives 0.1. Degenerate inputs give 0.
+/// Phase of a periodicity: `Σ w(n)·(env[n] − mean)·exp(−i·2π·f·n / frame_rate)`
+/// over the whole envelope with a Hann weight `w` (the mean is removed, and
+/// the weight keeps it from leaking back, so that the DC level of the
+/// envelope does not bias the line); the returned time (within `[0, 1/f)`)
+/// is where the envelope is maximal, `(−arg / (2π f)) mod period`. A click
+/// train at `0.1 + k·T` gives 0.1. When `frequency_hz` is slightly off the
+/// true rate the result is the phase at the envelope centre extrapolated to
+/// `t = 0`, which is the grid that fits the whole envelope best. Degenerate
+/// inputs give 0.
 pub fn phase_at(envelope: &[f32], frame_rate: f64, frequency_hz: f64) -> f64 {
     if !(frame_rate.is_finite() && frame_rate > 0.0) || !(frequency_hz.is_finite() && frequency_hz > 0.0) {
         return 0.0;
@@ -314,21 +318,36 @@ pub fn phase_at(envelope: &[f32], frame_rate: f64, frequency_hz: f64) -> f64 {
     }
 }
 
-/// Complex sum `Σ (env[n] − mean)·exp(−i·2π·f·n / frame_rate)` over
-/// `envelope[start..end]` using the global index `n` as the time base. The
-/// mean is that of the finite samples of the whole envelope; non-finite
-/// samples are skipped.
+/// Relative magnitude a refined frequency may lose against the input before
+/// the correction is rejected (see [`refine_frequency`]).
+pub const REFINE_MAGNITUDE_TOLERANCE: f64 = 0.005;
+
+/// Hann-weighted complex sum `Σ w(n)·(env[n] − mean)·exp(−i·2π·f·n /
+/// frame_rate)` over `envelope[start..end]` using the global index `n` as the
+/// time base. The mean is that of the finite samples of the whole envelope;
+/// non-finite samples are skipped. The Hann weight (symmetric about the
+/// segment centre, so the phase of a line still refers to that centre) keeps
+/// the removed DC level from leaking back into the sum when the segment does
+/// not hold a whole number of periods: with a plain rectangle that leakage is
+/// several per cent of the line and biases both the phase and the
+/// phase-progression frequency estimate.
 fn dft_at(envelope: &[f32], start: usize, end: usize, frame_rate: f64, frequency_hz: f64) -> (f64, f64) {
+    let end = end.min(envelope.len());
+    if start >= end {
+        return (0.0, 0.0);
+    }
     let (sum, count) = envelope.iter().filter(|v| v.is_finite()).fold((0.0f64, 0usize), |(s, c), &v| (s + v as f64, c + 1));
     let mean = if count > 0 { sum / count as f64 } else { 0.0 };
     let w = 2.0 * PI * frequency_hz / frame_rate;
+    let len = (end - start) as f64;
     let (mut re, mut im) = (0.0f64, 0.0f64);
-    for (n, &v) in envelope.iter().enumerate().take(end.min(envelope.len())).skip(start) {
+    for (i, &v) in envelope[start..end].iter().enumerate() {
         if !v.is_finite() {
             continue;
         }
-        let x = v as f64 - mean;
-        let (s, c) = (w * n as f64).sin_cos();
+        let window = 0.5 - 0.5 * (2.0 * PI * (i as f64 + 0.5) / len).cos();
+        let x = (v as f64 - mean) * window;
+        let (s, c) = (w * (start + i) as f64).sin_cos();
         re += x * c;
         im -= x * s;
     }
@@ -337,10 +356,12 @@ fn dft_at(envelope: &[f32], start: usize, end: usize, frame_rate: f64, frequency
 
 /// Refine a periodicity frequency from the phase progression between the
 /// two halves of the envelope: a sinusoid at `f·(1 + ε)` advances its
-/// measured phase by `2π·ε·f·Δt` between the half centres. The result is
-/// kept within ±2 % of the input and is only accepted when the magnitude of
-/// the line over the whole envelope does not decrease (the input is returned
-/// when the envelope is too short, silent or the correction is implausible).
+/// measured phase by `2π·ε·f·Δt` between the (Hann-weighted) half centres.
+/// The result is kept within ±2 % of the input and is only accepted when the
+/// magnitude of the line over the whole envelope does not drop by more than
+/// [`REFINE_MAGNITUDE_TOLERANCE`] (the input is returned when the envelope
+/// is too short, silent or the correction is implausible). On a clean pulse
+/// train of 24 s or more the result is within 0.02 % of the true rate.
 pub fn refine_frequency(envelope: &[f32], frame_rate: f64, frequency_hz: f64) -> f64 {
     let n = envelope.len();
     if n < 16 || !crate::positive(frame_rate) || !crate::positive(frequency_hz) {
@@ -355,17 +376,22 @@ pub fn refine_frequency(envelope: &[f32], frame_rate: f64, frequency_hz: f64) ->
     }
     let delta = (im2.atan2(re2) - im1.atan2(re1)).rem_euclid(2.0 * PI);
     let delta = if delta > PI { delta - 2.0 * PI } else { delta };
-    let dt = half as f64 / frame_rate;
+    // Centres of the two Hann-weighted segments, in frames.
+    let centre1 = (half as f64 - 1.0) / 2.0;
+    let centre2 = half as f64 + ((n - half) as f64 - 1.0) / 2.0;
+    let dt = (centre2 - centre1) / frame_rate;
     let refined = frequency_hz + delta / (2.0 * PI * dt);
     if !(refined.is_finite() && refined > 0.0 && (refined / frequency_hz - 1.0).abs() <= 0.02) {
         return frequency_hz;
     }
     // Accept the correction only when it does not weaken the line over the
     // whole envelope (guards against leakage-driven phase differences when
-    // there is no real line at `frequency_hz`).
+    // there is no real line at `frequency_hz`). A real line is flat to well
+    // below 0.5 % across a sub-0.1 % correction, while a bogus 2 % correction
+    // on a 24 s envelope halves the magnitude.
     let (re0, im0) = dft_at(envelope, 0, n, frame_rate, frequency_hz);
     let (re3, im3) = dft_at(envelope, 0, n, frame_rate, refined);
-    if re3.hypot(im3) >= re0.hypot(im0) {
+    if re3.hypot(im3) >= (1.0 - REFINE_MAGNITUDE_TOLERANCE) * re0.hypot(im0) {
         refined
     } else {
         frequency_hz
@@ -656,6 +682,28 @@ mod tests {
         let ph = phase_at(&env, fr, 0.6);
         assert!((ph - 0.4).abs() < 0.02, "phase {ph}");
         assert_eq!(phase_at(&[3.0; 500], fr, 0.6), 0.0);
+    }
+
+    #[test]
+    fn low_rates_are_exact_so_the_phase_does_not_drift() {
+        // Rates whose period is not a whole number of frames and whose count
+        // of periods in the envelope is not whole either: a 0.1 % frequency
+        // error would move the phase at t = 0 by (Δf/f)·T/2 ≈ 15 ms here.
+        let fr = 86.1328125;
+        let params = AnalysisParams::default();
+        for rate in [0.6, 0.75, 0.9, 1.3, 2.37, 7.3] {
+            let env = impulse_train(fr, 32.0, rate, 0.137);
+            let p = periodicity(&env, fr, &params);
+            let peak = p.peaks.iter().find(|pk| (pk.frequency_hz / rate - 1.0).abs() < 0.01).unwrap_or_else(|| panic!("{rate} Hz: {:?}", p.peaks));
+            assert!((peak.frequency_hz / rate - 1.0).abs() < 2e-4, "{rate} Hz: found {}", peak.frequency_hz);
+            let period = 1.0 / rate;
+            let d = (peak.phase_seconds - 0.137).rem_euclid(period);
+            let err = d.min(period - d);
+            // The impulses are rounded to frames (±5.8 ms) and average out.
+            assert!(err < 0.004, "{rate} Hz: phase {} (error {err:.4})", peak.phase_seconds);
+            let direct = refine_frequency(&env, fr, rate * 1.004);
+            assert!((direct / rate - 1.0).abs() < 2e-4, "{rate} Hz: refined {direct} from {}", rate * 1.004);
+        }
     }
 
     #[test]

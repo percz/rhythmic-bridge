@@ -37,6 +37,10 @@ pub struct VoiceClock {
 }
 
 impl VoiceClock {
+    /// Build the clock for `spec` morphing across `morph_window` (absolute
+    /// seconds, start..end). The phase table has 1 ms resolution (coarser only
+    /// for windows longer than 1000 s). A window with `end <= start` is an
+    /// instantaneous switch at `start`.
     pub fn new(spec: &MorphSpec, morph_window: (f64, f64)) -> VoiceClock {
         let (s, e) = morph_window;
         let span = e - s;
@@ -54,10 +58,12 @@ impl VoiceClock {
         VoiceClock { spec: spec.clone(), window: morph_window, table, beat_table }
     }
 
+    /// The morph specification this clock integrates.
     pub fn spec(&self) -> &MorphSpec {
         &self.spec
     }
 
+    /// The absolute morph window (start, end).
     pub fn morph_window(&self) -> (f64, f64) {
         self.window
     }
@@ -79,10 +85,12 @@ impl VoiceClock {
         self.spec.state_at_progress(self.progress_at(t))
     }
 
+    /// Instantaneous pulse frequency (Hz) at time `t`.
     pub fn freq_at(&self, t: f64) -> f64 {
         self.spec.freq_at_progress(self.progress_at(t))
     }
 
+    /// Virtual BPM at time `t`.
     pub fn bpm_at(&self, t: f64) -> f64 {
         self.spec.bpm_at_progress(self.progress_at(t))
     }

@@ -12,6 +12,9 @@
 //! * [`strudel`] — a complete Strudel snippet reproducing the bridge with
 //!   `timeCat` of per-cycle `euclidRot` patterns, with a built-in-synth and a
 //!   sample-based variant.
+//! * [`klang`] — `klang/Bridge_Sequence.k`, a self-playing Klang Studio
+//!   effect with the event timeline baked in and live Pitch / Spacing /
+//!   Decay / gain dials.
 //! * [`bundle`] — [`bundle::export_bundle`] writes the whole export folder.
 //! * [`json`] — pretty JSON read/write helpers.
 //!
@@ -36,8 +39,8 @@ pub use bundle::{export_bundle, ExportReport};
 pub use json::{read_json, write_json};
 pub use klang::{klang_code, KlangOptions, KLANG_FILE};
 pub use manifest::{
-    build_manifest, export_origin_seconds, midi_mode_explanation, midi_mode_name, origin_name, voice_key,
-    BridgeManifest, CycleSummary, ManifestFile, VoiceSummary,
+    build_manifest, export_origin_seconds, midi_mode_explanation, midi_mode_name, origin_name, parse_nudges, voice_key,
+    BridgeManifest, CycleSummary, KlangNudge, KlangSection, ManifestFile, VoiceSummary,
 };
 pub use midi::{
     midi_bytes, midi_combined, midi_combined_for_plan, parse_midi, plan_midi_voices, MidiExportOptions, ParsedNote,

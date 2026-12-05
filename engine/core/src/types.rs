@@ -631,6 +631,38 @@ pub struct ChromaSummary {
     /// Suggested MIDI notes (one octave around 60) that fit the estimated key.
     pub suggested_notes: Vec<u8>,
     pub suggested_scale: Option<String>,
+    /// The strongest pitch class at each step of the track's own beat grid,
+    /// folded over a few bars (needs a BPM estimate).
+    pub pattern: Option<NotePattern>,
+}
+
+/// A track's note pattern: the strongest pitch class at each step of its
+/// beat grid, folded over `steps.len()` steps (a whole number of bars).
+/// Step `i` covers region time `origin_seconds + (i + k · len) · step_seconds`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct NotePattern {
+    /// Pitch class (0 = C) per step; `None` where no note stands out.
+    pub steps: Vec<Option<u8>>,
+    /// Share (0..1) of the step's pitch energy in its strongest class.
+    pub confidence: Vec<f32>,
+    pub steps_per_beat: u32,
+    pub step_seconds: f64,
+    /// Seconds from the region start to the start of step 0 (a beat).
+    pub origin_seconds: f64,
+}
+
+impl NotePattern {
+    /// The pitch class at `seconds` from the region start (any time: the
+    /// pattern repeats), or `None` where no note stands out.
+    pub fn pitch_class_at(&self, seconds: f64) -> Option<u8> {
+        let len = self.steps.len();
+        if len == 0 || !(self.step_seconds > 0.0) || !seconds.is_finite() {
+            return None;
+        }
+        let i = ((seconds - self.origin_seconds) / self.step_seconds + 1e-6).floor() as i64;
+        self.steps[i.rem_euclid(len as i64) as usize]
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
@@ -854,6 +886,28 @@ pub struct Marker {
     pub kind: String,
 }
 
+/// A suggested value for a control: a value that is musically meaningful,
+/// with the reasons. `tags` name the reasons for the app (e.g. `"start"`,
+/// `"fit_a"`, `"fit_b"`, `"grid_a"`, `"grid_b"`, `"own"`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct ValueStop {
+    pub value: i32,
+    pub label: String,
+    pub tags: Vec<String>,
+}
+
+/// How well a pitch class fits each track's harmony (−1..1; see
+/// `rb_transition::harmony`).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct NoteFit {
+    /// 0 = C … 11 = B.
+    pub pitch_class: u8,
+    pub fit_a: f64,
+    pub fit_b: f64,
+}
+
 /// A shorter or exact pulses/steps pair approximating `FB / FA`.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default)]
@@ -901,6 +955,49 @@ pub struct SingleBridgeSummary {
     /// Best approximations by step count, for the artist to choose from.
     pub approximations: Vec<RatioApprox>,
     pub explanation: String,
+    /// Bridge note chosen to fit both tracks (`match_note`), if any.
+    pub matched_note: Option<u8>,
+    /// Pulse count of the relationship itself (k of k / n0); equals `pulses`
+    /// unless the density setting chose a different note count.
+    pub relationship_pulses: u32,
+    /// Notes per cycle of the fill voice (0 = no fill).
+    pub fill_pulses: u32,
+    /// Rotations worth choosing, in `0..steps`: those that put a note on the
+    /// cycle start, and the best fits to each track's reference grid. Only
+    /// distinct patterns are listed.
+    pub rotation_stops: Vec<ValueStop>,
+    /// Step counts worth choosing: those whose grid lands on a track's beat
+    /// subdivisions, and the bridge's own grid (base steps + grid offset).
+    pub step_stops: Vec<ValueStop>,
+    /// All 12 pitch classes ranked by how well they fit both tracks (best
+    /// first). Empty without a pitch analysis of both tracks.
+    pub note_fits: Vec<NoteFit>,
+    /// The notes were moved onto the tracks' pulses (`pick_from_tracks`).
+    pub pick_from_tracks: bool,
+    /// Bridge notes that landed on a pulse of Track A only, of Track B only,
+    /// of both tracks at once, and that stayed on the Euclidean grid
+    /// (no pulse near enough). All zero unless `pick_from_tracks`.
+    pub picked_a: u32,
+    pub picked_b: u32,
+    pub picked_both: u32,
+    pub picked_none: u32,
+}
+
+/// What the bridge plays when it follows the tracks' notes
+/// (`single.follow_tracks`, used by both algorithms).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct NoteFollow {
+    /// Each track's strongest notes in the bridge's register, strongest first.
+    pub notes_a: Vec<u8>,
+    pub notes_b: Vec<u8>,
+    /// Each track's note pattern as MIDI notes in the bridge's register, one
+    /// per eighth-note step of the track (`None` = no clear note there).
+    /// Empty when the track has no pattern or patterns are switched off.
+    pub pattern_a: Vec<Option<u8>>,
+    pub pattern_b: Vec<Option<u8>>,
+    /// Timeline time at which the bridge changes from Track A's notes to Track B's.
+    pub change_time: f64,
 }
 
 /// The complete generated transition: events for both bridge voices, click
@@ -927,6 +1024,8 @@ pub struct TransitionPlan {
     pub single: Option<SingleBridgeSummary>,
     /// Reference notes removed by dynamic gating (shown dimmed; never played).
     pub gated: Vec<NoteEvent>,
+    /// Present when the bridge follows the tracks' notes.
+    pub note_follow: Option<NoteFollow>,
 }
 
 impl TransitionPlan {

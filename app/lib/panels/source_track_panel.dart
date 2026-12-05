@@ -48,14 +48,35 @@ class _SourceTrackPanelState extends State<SourceTrackPanel> {
 
   String? _selected(EngineController e, String voice) => ((e.config[voice] as Map?)?['source'] as Map?)?['component_$_side']?.toString();
 
+  /// Seconds after the transition start that Track A is heard: where its gain
+  /// envelope falls silent for good, else the transition end
+  /// (`TimelineConfig::a_audible_after_start` in the engine).
+  double _aAudibleAfterStart(Map<String, dynamic> tl) {
+    final dur = (tl['duration'] as num?)?.toDouble() ?? 16;
+    final pts = [
+      for (final p in ((tl['gain_a'] as Map?)?['points'] as List? ?? const []))
+        if (p is Map) ((p['time'] as num?)?.toDouble() ?? 0, (p['gain'] as num?)?.toDouble() ?? 0),
+    ]..sort((a, b) => a.$1.compareTo(b.$1));
+    if (pts.isEmpty || pts.last.$2 > 0) return dur;
+    var end = pts.last.$1;
+    for (final p in pts.reversed) {
+      if (p.$2 > 0) break;
+      end = p.$1;
+    }
+    return end < 0 ? 0 : end;
+  }
+
+  /// Track A time where the transition starts. By default the end of Track A
+  /// meets the end of its fade-out (`TimelineConfig::a_transition_time`).
+  double _aTransitionTime(Map<String, dynamic> tl, double duration) =>
+      (tl['a_transition_time'] as num?)?.toDouble() ?? (duration - _aAudibleAfterStart(tl)).clamp(0, double.infinity).toDouble();
+
   /// Track seconds for audition time `t` (docs/ARCHITECTURE.md §2).
   double? _trackTime(EngineController e, double t, double duration) {
     final tl = _timeline(e);
     final pre = (tl['pre_roll'] as num?)?.toDouble() ?? 8;
     if (_isA) {
-      final at =
-          (tl['a_transition_time'] as num?)?.toDouble() ??
-          (duration - ((tl['duration'] as num?)?.toDouble() ?? 16)).clamp(0, double.infinity);
+      final at = _aTransitionTime(tl, duration);
       return t + (at - pre);
     }
     final bStart = (tl['b_start_time'] as num?)?.toDouble() ?? 0;
@@ -223,11 +244,17 @@ class _SourceTrackPanelState extends State<SourceTrackPanel> {
     if (!info.loaded) return const SizedBox();
     final bins = _isA ? e.waveformA : e.waveformB;
     final d = info.duration;
-    final region = _dragRegion ?? (analysis != null ? (analysis.regionStart, analysis.regionEnd) : null);
     final tl = _timeline(e);
-    final marker = _isA
-        ? ((tl['a_transition_time'] as num?)?.toDouble() ?? (d - ((tl['duration'] as num?)?.toDouble() ?? 16)))
-        : ((tl['b_start_time'] as num?)?.toDouble() ?? 0);
+    // Always show a region: the one being dragged, the one set in the config,
+    // the analysed one, or the engine's default for this track.
+    final set = tl['analysis_region_$_side'] as Map?;
+    final infoRegion = info.raw['analysis_region'] as List?;
+    final region =
+        _dragRegion ??
+        (set != null ? ((set['start'] as num).toDouble(), (set['end'] as num).toDouble()) : null) ??
+        (analysis != null ? (analysis.regionStart, analysis.regionEnd) : null) ??
+        (infoRegion != null && infoRegion.length == 2 ? ((infoRegion[0] as num).toDouble(), (infoRegion[1] as num).toDouble()) : null);
+    final marker = _isA ? _aTransitionTime(tl, d) : ((tl['b_start_time'] as num?)?.toDouble() ?? 0);
     return LayoutBuilder(
       builder: (context, box) {
         double toT(double x) => (x / box.maxWidth).clamp(0.0, 1.0) * d;
@@ -249,13 +276,19 @@ class _SourceTrackPanelState extends State<SourceTrackPanel> {
                 child: RepaintBoundary(child: CustomPaint(painter: WaveformPainter(bins, _color))),
               ),
               Positioned.fill(
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    painter: AnalysisRegionPainter(duration: d, region: region, color: _color, dragging: _dragRegion != null),
+                  ),
+                ),
+              ),
+              Positioned.fill(
                 child: ValueListenableBuilder<TransportState>(
                   valueListenable: context.read<TransportClock>(),
                   builder: (_, t, _) => RepaintBoundary(
                     child: CustomPaint(
                       painter: WaveformOverlayPainter(
                         duration: d,
-                        region: region,
                         marker: marker,
                         playhead: t.playing || t.seconds > 0 ? _trackTime(e, t.seconds, d) : null,
                         color: _color,

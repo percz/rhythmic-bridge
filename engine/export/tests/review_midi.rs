@@ -231,3 +231,43 @@ fn no_grid_quantisation_at_all() {
     assert_eq!(ons, expected);
     assert!(ons.iter().skip(1).any(|t| t % 240 != 0));
 }
+
+#[test]
+fn coincident_notes_on_one_key_are_merged_not_doubled() {
+    // Two events on the same key at the same instant (a scheduler collision):
+    // a MIDI key cannot start twice at one tick, so exactly one note must be
+    // written, keeping the louder velocity and the longer length.
+    let mut voice = VoiceEvents::new(VoiceId::Primary);
+    voice.events.push(NoteEvent { time: 1.0, duration: 0.1, note: 60, velocity: 80, ..Default::default() });
+    voice.events.push(NoteEvent { time: 1.0, duration: 0.3, note: 60, velocity: 100, ..Default::default() });
+    voice.events.push(NoteEvent { time: 1.0 + 1e-7, duration: 0.2, note: 60, velocity: 90, ..Default::default() });
+    voice.events.push(NoteEvent { time: 1.0, duration: 0.2, note: 64, velocity: 70, ..Default::default() });
+    let bytes = midi_bytes(&voice, &VoiceConfig::primary_default(), &MidiExportOptions::default()).unwrap();
+    let mut sounding = std::collections::HashMap::<u8, u32>::new();
+    for (tick, on, key) in raw_notes(&bytes) {
+        let count = sounding.entry(key).or_default();
+        if on {
+            assert_eq!(*count, 0, "key {key} started twice at tick {tick}");
+            *count += 1;
+        } else {
+            assert_eq!(*count, 1, "note-off for key {key} at tick {tick} with nothing sounding");
+            *count -= 1;
+        }
+    }
+    let notes = parse_midi(&bytes).unwrap();
+    assert_eq!(notes.len(), 2, "{notes:?}");
+    let c = notes.iter().find(|n| n.note == 60).unwrap();
+    assert_eq!(c.velocity, 100);
+    assert!((c.off_seconds - c.on_seconds - 0.3).abs() < 1e-3);
+}
+
+#[test]
+fn absurd_tempo_point_times_are_errors_not_nan() {
+    for time in [1e308, -1e308, 1e12] {
+        let points = vec![TempoPoint { time, bpm: 1000.0 }, TempoPoint { time: 0.0, bpm: 100.0 }];
+        assert!(TimeMap::tempo_map(&points, 960, 0.0).is_err(), "time {time} must be rejected");
+    }
+    // Ordinary long sessions are fine.
+    let points = vec![TempoPoint { time: -3600.0, bpm: 100.0 }, TempoPoint { time: 7200.0, bpm: 140.0 }];
+    assert!(TimeMap::tempo_map(&points, 960, 0.0).is_ok());
+}

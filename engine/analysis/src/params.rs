@@ -91,6 +91,16 @@ impl AnalysisParams {
         if !self.min_confidence.is_finite() || !(0.0..=1.0).contains(&self.min_confidence) {
             return Err(RbError::invalid("min_confidence must be within 0..1"));
         }
+        // The onset envelope is sampled once per hop; rhythms up to max_hz
+        // (and the harmonics of a pulse train) must be representable in it or
+        // they alias into confident but spurious lines.
+        if self.frame_rate() < 2.0 * self.max_hz {
+            return Err(RbError::invalid(format!(
+                "the onset envelope rate sample_rate / hop ({:.1} Hz) must be at least twice max_hz ({} Hz)",
+                self.frame_rate(),
+                self.max_hz
+            )));
+        }
         Ok(())
     }
 
@@ -148,5 +158,12 @@ mod tests {
         assert!(AnalysisParams { window_seconds: MIN_WINDOW_SECONDS, ..Default::default() }.validate().is_ok());
         assert!(AnalysisParams { max_hz: -1.0, ..Default::default() }.validate().is_err());
         assert!(AnalysisParams { min_confidence: 1.5, ..Default::default() }.validate().is_err());
+        // The envelope rate (sample_rate / hop) must cover max_hz: a 10.8 Hz
+        // envelope cannot hold 20 Hz rhythms, and a 3.9 Hz one even less.
+        assert!(AnalysisParams { hop: 2048, ..Default::default() }.validate().is_err());
+        assert!(AnalysisParams { sample_rate: 1000, ..Default::default() }.validate().is_err());
+        assert!(AnalysisParams { hop: 2048, max_hz: 5.0, ..Default::default() }.validate().is_ok());
+        assert!(AnalysisParams { hop: 512, ..Default::default() }.validate().is_ok()); // 43.07 Hz ≥ 40 Hz
+        assert!(AnalysisParams { hop: 552, ..Default::default() }.validate().is_err()); // 39.95 Hz < 40 Hz
     }
 }

@@ -16,9 +16,11 @@ pub const ACTIVITY_THRESHOLD: f64 = 1e-6;
 /// being amplified to full scale.
 pub const FLUX_NORMALISATION_FLOOR: f32 = 1e-2;
 /// Fraction of the STFT window by which the log-compressed flux of a centred
-/// frame leads the audible onset; the flux is delayed by this amount so that
-/// onsets and phases line up with the audio.
-pub const FLUX_LEAD_FRACTION: f64 = 0.35;
+/// frame leads the audible onset (measured on percussive bursts of 5 ms to
+/// 40 ms over a 30 dB amplitude range; the residual spread is about ±4 ms at
+/// the default settings). The flux is delayed by this amount, interpolated to
+/// a fraction of a frame, so that onsets and phases line up with the audio.
+pub const FLUX_LEAD_FRACTION: f64 = 0.16;
 /// Onset depth (see [`BandEnvelopes::onset_depth`]) at or below which a band's
 /// flux is treated as the ripple of steady tones, not as onsets.
 pub const ONSET_DEPTH_MIN: f64 = 0.07;
@@ -63,23 +65,25 @@ pub(crate) struct BandLevel {
     pub mean_raw_flux: f64,
 }
 
-/// Number of frames by which the flux is delayed to align it with the audio
-/// (`FLUX_LEAD_FRACTION · fft_size / hop − 0.5`, rounded).
-pub fn flux_lead_frames(spec: &Spectrogram) -> usize {
+/// Number of frames (fractional) by which the flux is delayed to align it
+/// with the audio: `FLUX_LEAD_FRACTION · fft_size / hop` (0 for a degenerate
+/// spectrogram).
+pub fn flux_lead_frames(spec: &Spectrogram) -> f64 {
     if !crate::positive(spec.bin_hz) || !crate::positive(spec.frame_rate) {
-        return 0;
+        return 0.0;
     }
     let window_frames = spec.frame_rate / spec.bin_hz; // fft_size / hop
-    (FLUX_LEAD_FRACTION * window_frames - 0.5).round().max(0.0) as usize
+    (FLUX_LEAD_FRACTION * window_frames).max(0.0)
 }
 
 /// Energy, onset envelope and activity of one band.
 ///
 /// * energy = Σ magnitude² over the band's bins per frame → dB relative to
 ///   the frame maximum (floor −90 dB);
-/// * flux = Σ_bins max(0, log(1 + γ·m[t][k]) − log(1 + γ·m[t−1][k])) with
+/// * flux = `Σ_bins max(0, log(1 + γ·m[t][k]) − log(1 + γ·m[t−1][k]))` with
 ///   γ = 100, 3-frame mean, normalised so the 99th percentile is 1 (floored so
-///   silence stays 0), clipped to 0..1 and delayed by [`flux_lead_frames`];
+///   silence stays 0), clipped to 0..1 and delayed by [`flux_lead_frames`]
+///   (linear interpolation between frames for the fractional part);
 /// * activity = fraction of frames above an absolute −56 dBFS-equivalent
 ///   energy, so silence gives ≈ 0.
 pub fn band_envelopes(spec: &Spectrogram, band: &Band) -> BandEnvelopes {
@@ -105,23 +109,31 @@ pub(crate) fn band_envelopes_detail(spec: &Spectrogram, band: &Band, context: us
         for (c_prev, &m) in prev.iter_mut().zip(slice.iter()) {
             let m = if m.is_finite() { m.max(0.0) } else { 0.0 };
             e += m as f64 * m as f64;
+            // The frame before the first is silence (the spectrogram's zero
+            // padding), so an onset inside frame 0 counts from there too.
             let c = (1.0 + FLUX_GAMMA * m).ln();
-            if t > 0 {
-                fl += (c - *c_prev).max(0.0);
-            }
+            fl += (c - *c_prev).max(0.0);
             *c_prev = c;
         }
         energy_all[t] = e;
         raw[t] = fl;
     }
-    // 3-frame mean, delayed by the flux lead; frames before the spectrogram count as 0.
+    // 3-frame mean, delayed by the (fractional) flux lead with linear
+    // interpolation; frames before the spectrogram count as 0.
     let delay = flux_lead_frames(spec);
+    let whole = delay.floor() as usize;
+    let frac = (delay - whole as f64) as f32;
     let smooth_at = |t: usize| -> f32 {
         let a = if t > 0 { raw[t - 1] } else { 0.0 };
         let c = if t + 1 < total { raw[t + 1] } else { 0.0 };
         (a + raw[t] + c) / 3.0
     };
-    let delayed: Vec<f32> = (0..n).map(|t| if context + t >= delay { smooth_at(context + t - delay) } else { 0.0 }).collect();
+    let delayed_at = |t: usize| -> f32 {
+        let a = if t >= whole { smooth_at(t - whole) } else { 0.0 };
+        let b = if frac > 0.0 && t > whole { smooth_at(t - whole - 1) } else { 0.0 };
+        a * (1.0 - frac) + b * frac
+    };
+    let delayed: Vec<f32> = (0..n).map(|t| delayed_at(context + t)).collect();
     let energy = &energy_all[context..context + n];
     let mean_raw_flux = delayed.iter().map(|&v| v as f64).sum::<f64>() / n.max(1) as f64;
     let mut sorted = delayed.clone();
@@ -184,7 +196,41 @@ mod tests {
         let t_s = t as f64 / env.frame_rate;
         assert!((t_s - click_at).abs() < 0.03, "flux peak at {t_s}");
         assert!(env.activity > 0.05 && env.activity < 0.3, "activity {}", env.activity);
-        assert_eq!(flux_lead_frames(&spec), 2);
+        assert!((flux_lead_frames(&spec) - 0.16 * 8.0).abs() < 1e-9);
+        assert_eq!(flux_lead_frames(&Spectrogram::default()), 0.0);
+    }
+
+    #[test]
+    fn fractional_delay_interpolates_between_frames() {
+        // A one-frame spike in the kick band of a synthetic spectrogram at
+        // the default geometry (fft_size / hop = 8 → delay 1.28 frames).
+        // Smoothing spreads it over frames 9..=11 (equal thirds); the
+        // fractional delay then gives 0.72·s[t−1] + 0.28·s[t−2]:
+        // 0.72, 1, 1, 0.28 (relative to the 99th percentile) at 10..=13.
+        let bins = 1025;
+        let mut frames = vec![vec![0.0f32; bins]; 100];
+        frames[10][2..10].fill(0.5);
+        let spec = Spectrogram { frame_rate: 86.1328125, bin_hz: 22_050.0 / 2048.0, frames };
+        assert!((flux_lead_frames(&spec) - 1.28).abs() < 1e-9);
+        let env = band_envelopes(&spec, &Band::new("kick", "Kick", 20.0, 100.0));
+        let expected = [(10, 0.72f32), (11, 1.0), (12, 1.0), (13, 0.28)];
+        for (t, e) in expected {
+            assert!((env.flux[t] - e).abs() < 1e-4, "frame {t}: {} expected {e}", env.flux[t]);
+        }
+        assert!(env.flux.iter().enumerate().all(|(t, &v)| (10..=13).contains(&t) || v == 0.0), "{:?}", &env.flux[..20]);
+        // With a whole-frame delay (fft_size / hop = 25 → 4.0 frames) the
+        // plateau is simply shifted.
+        let spec4 = Spectrogram { frame_rate: 86.1328125, bin_hz: 86.1328125 / 25.0, ..spec.clone() };
+        assert!((flux_lead_frames(&spec4) - 4.0).abs() < 1e-9);
+        let env4 = band_envelopes(&spec4, &Band::new("kick", "Kick", 20.0, 100.0));
+        assert!(env4.flux[13] > 0.0 && env4.flux[14] > 0.0 && env4.flux[15] > 0.0 && env4.flux[12] == 0.0 && env4.flux[16] == 0.0, "{:?}", &env4.flux[..20]);
+        // An onset inside the very first frame is an onset (the frame before
+        // it is the zero padding of the STFT).
+        let mut first = vec![vec![0.0f32; bins]; 100];
+        first[0][2..10].fill(0.5);
+        let spec0 = Spectrogram { frame_rate: 86.1328125, bin_hz: 86.1328125 / 25.0, frames: first };
+        let env0 = band_envelopes(&spec0, &Band::new("kick", "Kick", 20.0, 100.0));
+        assert!(env0.flux[4] > 0.0 && env0.flux[5] > 0.0 && env0.flux[6] == 0.0, "{:?}", &env0.flux[..10]);
     }
 
     #[test]

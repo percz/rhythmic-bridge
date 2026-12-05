@@ -149,3 +149,52 @@ Interpretable weights (renormalised when a feature is unavailable):
 rhythmic compatibility 0.35, phase/onset alignment 0.25, accent compatibility
 0.15, energy continuity 0.15, harmonic compatibility 0.10. The score orders
 candidates; it is not a measurement of musical quality.
+
+## 11. Bridge note (common-tone pedal)
+
+With `single.match_note` (on by default) and a fixed bridge pitch, the bridge
+note is chosen from the chroma of Track A's outgoing region and Track B's
+incoming region (12 pitch-class shares `c[q]`, normalised to sum 1). For each
+pitch class `p`:
+
+    fit(p) = Σ_q c[q] · W(ic(p − q))
+
+where `ic` is the interval class 0..6 and
+`W = [1.0, −1.0, −0.3, 0.5, 0.5, 0.7, −0.6]` (unison, semitone, whole tone,
+minor third, major third, fourth/fifth, tritone). The bridge takes
+`argmax_p min(fit_A(p), fit_B(p))` (ties: the larger sum), so it fits both
+harmonies rather than one, and usually lands on a tone the two keys share. It
+is placed in the octave nearest the configured note. Without chroma for both
+tracks (silence, unpitched material, known demo parameters) the configured
+note is used. Code: `rb-transition::harmony`.
+
+The same score ranks all 12 pitch classes (`harmony::rank_pitch_classes`,
+reported as `single.note_fits`). When the note is set by hand, the app offers
+only the classes with `min(fit_A, fit_B) ≥ 0`: a note that clashes with either
+track is hidden unless "all notes" is chosen.
+
+## 12. Suggested rotations and step counts
+
+The Rotation and Steps sliders snap to values the engine reports in the
+bridge summary. Hold ⌥ while dragging, or choose "any value", to reach the
+others.
+
+**Rotations** (`single.rotation_stops`, `rotation_stops` in
+`rb-transition::single`). E(k, N) repeats after `N / gcd(k, N)` rotations, so
+only those are considered (shown as 0..N−1). A rotation is suggested when:
+
+- it puts a note on the cycle's first step (Track B's launch + phase), which
+  is true of exactly k of the N rotations when k and N share no factor; or
+- it puts the most notes within a quarter step of a track's reference ticks.
+  The ticks are taken while that track plays (Track A from one cycle before
+  the bridge meets it until its exit, Track B from its launch) and folded into
+  one bridge cycle. One best rotation is reported for each track.
+
+**Step counts** (`single.step_stops`, `step_stops`). A cycle of `C` seconds
+holds `C · BPM / 60 · s` steps of a track's subdivision `s`
+(1, 2, 3, 4, 6, 8 per beat). Wherever that is a whole number (within 0.05),
+N equals it and every bridge step lands on that track's grid. In the 120 → 170
+demo (6 s cycle) that gives 24, 36, 48, 72, 96 for Track A and 17, 34, 51, 68,
+102 for Track B. The bridge's own grid `max(k, n0 + grid_offset)` (41 in the
+demo) is always offered. Choosing it returns the count to the grid offset
+(`steps = null`). Only counts in `k..=128` are listed.

@@ -237,6 +237,37 @@ class Marker {
 }
 
 /// The single Euclidean bridge that was computed (engine `SingleBridgeSummary`).
+/// A suggested control value from the engine, with its reasons.
+class ValueStop {
+  const ValueStop(this.value, this.label, this.tags);
+  final int value;
+  final String label;
+
+  /// Why it is suggested: start, fit_a, fit_b, grid_a, grid_b, own.
+  final List<String> tags;
+
+  static List<ValueStop> list(dynamic json) => [
+    for (final s in (json as List? ?? const []))
+      if (s is Map && s['value'] is num)
+        ValueStop((s['value'] as num).toInt(), s['label']?.toString() ?? '', [
+          for (final t in (s['tags'] as List? ?? const [])) t.toString(),
+        ]),
+  ];
+}
+
+/// How well a pitch class fits each track's harmony (−1..1).
+class NoteFit {
+  const NoteFit(this.pitchClass, this.fitA, this.fitB);
+  factory NoteFit.fromJson(Map<String, dynamic> j) =>
+      NoteFit((j['pitch_class'] as num?)?.toInt() ?? 0, (j['fit_a'] as num?)?.toDouble() ?? 0, (j['fit_b'] as num?)?.toDouble() ?? 0);
+  final int pitchClass;
+  final double fitA;
+  final double fitB;
+
+  /// The worse of the two fits: below 0 clashes with at least one track.
+  double get worst => fitA < fitB ? fitA : fitB;
+}
+
 class SingleBridge {
   const SingleBridge(this.raw);
   final Map<String, dynamic> raw;
@@ -252,6 +283,32 @@ class SingleBridge {
   int get divider => _n('incoming_divider').toInt();
   int? get subdivisionA => (raw['subdivision_a'] as num?)?.toInt();
   int? get subdivisionB => (raw['subdivision_b'] as num?)?.toInt();
+  int? get matchedNote => (raw['matched_note'] as num?)?.toInt();
+
+  /// Pulse count of the relationship k / n0 (differs from [pulses] when the
+  /// density setting chose the note count).
+  int get relationshipPulses => _n('relationship_pulses') > 0 ? _n('relationship_pulses').toInt() : pulses;
+
+  /// Notes per cycle of the fill voice (0 = no fill).
+  int get fillPulses => _n('fill_pulses').toInt();
+
+  /// Pick from both tracks: the notes were moved onto the tracks' pulses, so
+  /// they sit at their event times, not on the step grid.
+  bool get pickFromTracks => raw['pick_from_tracks'] == true;
+  int get pickedA => _n('picked_a').toInt();
+  int get pickedB => _n('picked_b').toInt();
+  int get pickedBoth => _n('picked_both').toInt();
+  int get pickedNone => _n('picked_none').toInt();
+
+  /// Following the tracks: the bridge's notes before and after [noteChangeTime].
+  List<int> get notesA => [for (final n in (raw['notes_a'] as List? ?? const [])) (n as num).toInt()];
+  List<int> get notesB => [for (final n in (raw['notes_b'] as List? ?? const [])) (n as num).toInt()];
+  double? get noteChangeTime => (raw['note_change_time'] as num?)?.toDouble();
+
+  /// Each track's note pattern as MIDI notes, one per eighth-note step of
+  /// the track (null = no clear note). Empty when the track has none.
+  List<int?> get patternA => [for (final n in (raw['pattern_a'] as List? ?? const [])) (n as num?)?.toInt()];
+  List<int?> get patternB => [for (final n in (raw['pattern_b'] as List? ?? const [])) (n as num?)?.toInt()];
   double get cycleSeconds => _n('cycle_seconds');
   double get stepSeconds => _n('step_seconds');
   double get bridgeHz => _n('bridge_hz');
@@ -267,6 +324,20 @@ class SingleBridge {
   List<(int, int, double)> get approximations => [
     for (final a in (raw['approximations'] as List? ?? const []))
       (((a as Map)['pulses'] as num).toInt(), (a['steps'] as num).toInt(), (a['error'] as num).toDouble()),
+  ];
+
+  /// Rotations worth choosing (0..steps−1): a note on the cycle start, or the
+  /// best fit to a track's grid.
+  List<ValueStop> get rotationStops => ValueStop.list(raw['rotation_stops']);
+
+  /// Step counts worth choosing: on a track's beat subdivisions, or the
+  /// bridge's own grid.
+  List<ValueStop> get stepStops => ValueStop.list(raw['step_stops']);
+
+  /// All 12 pitch classes ranked by how well they fit both tracks (best
+  /// first); empty without a pitch analysis of both tracks.
+  List<NoteFit> get noteFits => [
+    for (final f in (raw['note_fits'] as List? ?? const [])) NoteFit.fromJson((f as Map).cast<String, dynamic>()),
   ];
 
   /// Ticks of the clock `origin + k / freq` inside [t0, t1).
@@ -285,8 +356,30 @@ class SingleBridge {
   }
 }
 
+/// What the bridge plays when it follows the tracks' notes (engine `NoteFollow`).
+class NoteFollow {
+  const NoteFollow(this.raw);
+  final Map<String, dynamic> raw;
+  List<int> _notes(String k) => [for (final n in (raw[k] as List? ?? const [])) (n as num).toInt()];
+  List<int?> _pattern(String k) => [for (final n in (raw[k] as List? ?? const [])) (n as num?)?.toInt()];
+
+  /// Each track's strongest notes in the bridge's register, strongest first.
+  List<int> get notesA => _notes('notes_a');
+  List<int> get notesB => _notes('notes_b');
+
+  /// Each track's note pattern, one entry per eighth note (null = no clear note).
+  List<int?> get patternA => _pattern('pattern_a');
+  List<int?> get patternB => _pattern('pattern_b');
+
+  /// Audition time of the change from Track A's notes to Track B's.
+  double get changeTime => (raw['change_time'] as num?)?.toDouble() ?? 0;
+}
+
 /// The complete generated transition (engine `TransitionPlan`).
 class TransitionPlan {
+  /// Present when the bridge follows the tracks' notes.
+  NoteFollow? get noteFollow => raw['note_follow'] is Map ? NoteFollow((raw['note_follow'] as Map).cast<String, dynamic>()) : null;
+
   const TransitionPlan({
     required this.config,
     required this.voices,
@@ -365,7 +458,20 @@ class TransitionPlan {
       secondaryActualRatio: j['secondary_actual_ratio'] is num ? _d(j['secondary_actual_ratio']) : null,
       notes: (j['notes'] as List? ?? const []).map((e) => e.toString()).toList(),
       raw: j,
-      single: j['single'] is Map ? SingleBridge((j['single'] as Map).cast<String, dynamic>()) : null,
+      // The note-following result lives on the plan (both algorithms use
+      // it); the single bridge's readout also finds it under its old keys.
+      single: j['single'] is Map
+          ? SingleBridge({
+              ...(j['single'] as Map).cast<String, dynamic>(),
+              if (j['note_follow'] case final Map f) ...{
+                'notes_a': f['notes_a'],
+                'notes_b': f['notes_b'],
+                'pattern_a': f['pattern_a'],
+                'pattern_b': f['pattern_b'],
+                'note_change_time': f['change_time'],
+              },
+            })
+          : null,
       gated: (j['gated'] as List? ?? const []).map((e) => NoteEvent.fromJson(e as Map<String, dynamic>)).toList(),
     );
   }
@@ -687,4 +793,69 @@ Map<String, dynamic> pathPatch(List<String> path, dynamic value) {
     out = {path[i]: out};
   }
   return out;
+}
+
+/// One LED / MIDI lane (`rb_transition::LedLane`): hits on the audition
+/// timeline, sorted by time.
+class LedLane {
+  LedLane({
+    required this.index,
+    required this.label,
+    required this.pulses,
+    required this.steps,
+    required this.rotation,
+    required this.times,
+    required this.ends,
+    required this.velocities,
+  });
+
+  final int index;
+  final String label;
+  final int? pulses;
+  final int? steps;
+  final int? rotation;
+  final List<double> times;
+
+  /// When each hit's LED goes dark (at least [minLitSeconds] after it starts).
+  final List<double> ends;
+  final List<int> velocities;
+
+  /// Shortest time an LED stays lit, so very short notes are still seen.
+  static const minLitSeconds = 0.06;
+
+  factory LedLane.fromJson(Map<String, dynamic> j) {
+    final hits = (j['hits'] as List? ?? const []).cast<Map>();
+    final times = [for (final h in hits) (h['time'] as num).toDouble()];
+    final ends = [
+      for (final h in hits)
+        (h['time'] as num).toDouble() +
+            (((h['duration'] as num?)?.toDouble() ?? 0) < minLitSeconds ? minLitSeconds : (h['duration'] as num).toDouble()),
+    ];
+    return LedLane(
+      index: (j['index'] as num?)?.toInt() ?? 0,
+      label: (j['label'] ?? '').toString(),
+      pulses: (j['pulses'] as num?)?.toInt(),
+      steps: (j['steps'] as num?)?.toInt(),
+      rotation: (j['rotation'] as num?)?.toInt(),
+      times: times,
+      ends: ends,
+      velocities: [for (final h in hits) (h['velocity'] as num?)?.toInt() ?? 100],
+    );
+  }
+
+  /// Velocity (1..127) of the hit lit at audition time [t], or 0 when dark.
+  int litAt(double t) {
+    // Last hit starting at or before t (binary search).
+    var lo = 0, hi = times.length;
+    while (lo < hi) {
+      final mid = (lo + hi) >> 1;
+      if (times[mid] <= t) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    final i = lo - 1;
+    return i >= 0 && t < ends[i] ? velocities[i] : 0;
+  }
 }

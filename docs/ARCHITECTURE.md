@@ -36,12 +36,17 @@ All plan times are `f64` seconds on the **audition timeline**:
 Mapping to the source files:
 
 - Track A time `a` ↔ timeline `t = a - (a_transition_time - pre_roll)`.
-  `a_transition_time` defaults to `A.duration - duration` (A ends as the
-  transition ends). The outgoing analysis region defaults to
-  `[a_transition_time - 24, a_transition_time + 8]` clipped to the file.
+  `a_transition_time` defaults to `A.duration - a_audible`, where `a_audible`
+  is where `gain_a` falls silent for good (else `duration`): the end of Track
+  A meets the end of its fade-out, so the audition plays the end of the track.
+  The outgoing analysis region defaults to the last `analysis_beats` beats
+  (16 = four bars) at `bpm_a` that A plays: `[a_end - L, a_end]` with
+  `a_end = a_transition_time + a_audible`, `L = max(beats·60/bpm, 4 s)`,
+  clipped to the file.
 - Track B plays from its `b_start_time` (default 0) starting at timeline
   `transition_start + b_launch` (default `b_launch = morph_end = 12`). The
-  incoming analysis region defaults to `[b_start_time, b_start_time + 32]`.
+  incoming analysis region defaults to the first `analysis_beats` beats at
+  `bpm_b`: `[b_start_time, b_start_time + L]`.
 - Component pulse times on the timeline: a `RhythmicComponent` has
   `phase_seconds` (offset of a pulse from its analysis region start) and
   `period_ms`; pulses are `region.start + phase_seconds + k * period`, mapped
@@ -238,9 +243,23 @@ run via `Isolate.run`), `transport_clock.dart` (Ticker → position notifier).
 `lib/model/` — Dart mirrors of the JSON (plain classes + fromJson/toJson).
 `lib/panels/` — one widget per panel; `lib/painters/` — CustomPainters.
 Layout: top transport; left source tracks; centre circular + linear + morph;
-right controls; bottom timeline + candidates + export. Dark theme. Colours:
+right controls; bottom timeline + "Bridge out" (tabs: MIDI out & LEDs,
+candidates, export). Dark theme. Colours:
 Track A cyan `#38BDF8`, Track B purple `#A78BFA`, primary teal `#2DD4BF`,
 secondary amber `#FBBF24`.
+
+**LEDs and MIDI out.** `rb_transition::led_lanes(plan)` gives eight lanes:
+1 the bridge, 2 and 3 the outgoing and incoming references (as played, after
+gating), 4–8 Euclidean E(p, N) on the bridge's own grid (same N, cycle origin
+and step) during the bridge window, with p ≈ ¼, ½, ¾, ⅓, ⅔ of N (distinct, not
+k) and each rotated a further eighth of a cycle. The app's LEDs light while
+the transport is inside a lane's hit (at least 60 ms), so they always show the
+real events, MIDI or not. With an output open (`set_midi`), `rb-midi` sends
+each lane on its own note on one channel (default 10; GM drum notes 36, 38,
+42, 46, 39, 37, 49, 51): a 1 ms thread follows the player's sample position,
+releases every note on seek, loop or stop, and sends All Notes Off on close.
+Outputs are CoreMIDI destinations or a virtual source "Rhythmic Bridge".
+FFI: `lanes`, `midi_status`, `set_midi {port|null, channel, notes}`.
 
 ## 6. Exports
 
@@ -251,6 +270,12 @@ secondary amber `#FBBF24`.
   notes; percussion voices use the configured MIDI note (default 36/42).
 - WAV: stereo 24-bit 48 kHz default; identical origin and length; soft limiter
   only on the audition mix, never on stems; no per-stem normalisation.
+- Ducking (`config.ducking`): Track A (in the `full` and `track_a_bridge`
+  audition mixes) and Track B (in `full` and `track_b_bridge`) pass through a
+  sidechain compressor keyed by the bridge stem they are heard with (peak detector, attack/release, 5 ms lookahead; reduction
+  `(level − threshold)·(1 − 1/ratio)` dB capped at `depth_a_db` or `depth_b_db`; detector settings are shared). It
+  is applied in the mix only, so stems and the source files are unchanged. Off
+  by default (both depths 0).
 - Strudel: `bridge.strudel.js` with one `stepcat([seconds, pattern], ...)` per
   voice (weights are real seconds, `.slow(total)`, `setcpm(60)` so a cycle is a
   second). Every cycle is an explicit `.struct("x ~ x x ...")` derived from the

@@ -6,7 +6,8 @@ use crate::MAX_STEPS;
 use rb_core::{MorphState, Pattern, PatternKind, RbError, RbResult, RhythmSpec, TrackId, VoiceConfig};
 
 /// Extra material a rhythm spec may need.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct PatternContext {
     /// Bar pattern extracted from the selected Track A component.
     pub extracted_a: Option<Pattern>,
@@ -25,12 +26,15 @@ impl Default for PatternContext {
 }
 
 /// The pattern for one cycle plus the numbers that define the cycle's timing.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ResolvedPattern {
+    /// The steps to play (rotation and accents already applied).
     pub pattern: Pattern,
     /// Number of active steps.
     pub pulses: u32,
+    /// Number of steps N of `pattern`.
     pub steps: u32,
+    /// Effective rotation in `0..steps` (spec rotation plus the voice's).
     pub rotation: i32,
     /// The pulse frequency this cycle realises. Equal to the morph frequency
     /// for every spec that follows the master clock; `Subdivision` and

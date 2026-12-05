@@ -82,7 +82,7 @@ fn plan_with(primary: VoiceEvents, secondary: Option<VoiceEvents>) -> Transition
 
 /// `(weight, expression)` of every segment of `const <var> = timeCat(`.
 fn segments(code: &str, var: &str) -> Vec<(f64, String)> {
-    let start = code.find(&format!("const {var} = stepcat(")).unwrap_or_else(|| panic!("no {var} block in:\n{code}"));
+    let start = code.find(&format!("const {var} = timeCat(")).unwrap_or_else(|| panic!("no {var} block in:\n{code}"));
     code[start..]
         .lines()
         .skip(1)
@@ -97,7 +97,7 @@ fn segments(code: &str, var: &str) -> Vec<(f64, String)> {
 }
 
 fn slow_value(code: &str, var: &str) -> f64 {
-    let block = &code[code.find(&format!("const {var} = stepcat(")).unwrap()..];
+    let block = &code[code.find(&format!("const {var} = timeCat(")).unwrap()..];
     let at = block.find(".slow(").unwrap() + 6;
     block[at..].split(')').next().unwrap().parse().unwrap()
 }

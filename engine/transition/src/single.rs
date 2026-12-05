@@ -19,8 +19,8 @@
 use crate::mapping::{grid, resolve_source};
 use crate::nudges::plan_nudges;
 use rb_core::{
-    best_subdivision, AnalysisResult, BridgeMetrics, Curve, Marker, MorphSpec, NoteEvent, NoteLength, PitchSpec, RatioApprox, RbError, RbResult, RhythmSpec,
-    SingleBridgeSummary, TransitionConfig, TransitionPlan, VoiceConfig, VoiceEvents, VoiceId,
+    best_subdivision, AnalysisResult, BridgeDensity, BridgeMetrics, Curve, FillMode, Marker, MorphSpec, NoteEvent, NoteLength, Pattern, PatternKind, PitchSpec,
+    RatioApprox, RbError, RbResult, RhythmSpec, SingleBridgeSummary, TransitionConfig, TransitionPlan, ValueStop, VoiceConfig, VoiceEvents, VoiceId,
 };
 use rb_rhythm::PatternContext;
 use rb_sequencer::{build_grid, morph_table, voice_from_grid, GridRequest};
@@ -98,10 +98,9 @@ pub fn single_bridge(config: &TransitionConfig, fa_component: Option<f64>, fb_co
     if !(fa > 0.0 && fa.is_finite()) {
         return Err(RbError::invalid("Track A's reference rate must be positive"));
     }
-    let (fb_raw, sub_b) = match (fb_component, s.subdivision_b) {
-        (Some(f), _) => (f, None),
-        (None, Some(sb)) if sb > 0 => (config.bpm_b * sb as f64 / 60.0, Some(sb)),
-        _ => {
+    let (fb_raw, sub_b) = match fb_component {
+        Some(f) => (f, None),
+        None => {
             let m = best_subdivision(config.bpm_b, fa, &s.subdivisions_b).ok_or_else(|| RbError::invalid("no Track B subdivisions to choose from"))?;
             (m.frequency_hz, Some(m.subdivision))
         }
@@ -126,40 +125,64 @@ pub fn single_bridge(config: &TransitionConfig, fa_component: Option<f64>, fb_co
             (pick.pulses, pick.steps, pick.error < 1e-12)
         }
     };
-    let pulses = s.pulses.unwrap_or(k_rel);
+    let rel_pulses = s.pulses.unwrap_or(k_rel);
     let base_steps = s.base_steps.unwrap_or(n_rel);
-    if pulses == 0 || pulses > MAX_STEPS || base_steps == 0 {
+    if rel_pulses == 0 || rel_pulses > MAX_STEPS || base_steps == 0 {
         return Err(RbError::invalid(format!("the bridge needs 1 to {MAX_STEPS} pulses and at least one base step")));
-    }
-    let steps = match s.steps {
-        Some(n) => n,
-        None => (base_steps as i64 + s.grid_offset as i64).max(pulses as i64).max(1) as u32,
-    };
-    if steps < pulses || steps > MAX_STEPS {
-        return Err(RbError::invalid(format!("the bridge needs pulses ≤ steps ≤ {MAX_STEPS} (got {pulses} pulses, {steps} steps)")));
     }
     let cycle = match s.cycle_seconds {
         Some(c) if c.is_finite() && c > 0.0 => c,
         Some(_) => return Err(RbError::invalid("cycle_seconds must be positive")),
         None => base_steps as f64 / fa,
     };
+    // Density: how many notes the bridge plays in that cycle. The relationship
+    // still sets the cycle; only the note count changes.
+    let target_hz = match s.density {
+        BridgeDensity::Reference => None,
+        BridgeDensity::Between => Some((config.bpm_a * config.bpm_b).sqrt() / 60.0),
+        BridgeDensity::Target => {
+            if !(s.density_bpm.is_finite() && s.density_bpm > 0.0) {
+                return Err(RbError::invalid("density_bpm must be positive"));
+            }
+            Some(s.density_bpm / 60.0)
+        }
+    };
+    let pulses = match target_hz {
+        None => rel_pulses,
+        Some(hz) => ((hz * cycle).round().clamp(1.0, s.steps.unwrap_or(MAX_STEPS).clamp(1, MAX_STEPS) as f64)) as u32,
+    };
+    let own_steps = (base_steps as i64 + s.grid_offset as i64).max(pulses as i64).max(1) as u32;
+    let steps = s.steps.unwrap_or(own_steps);
+    if steps < pulses || steps > MAX_STEPS {
+        return Err(RbError::invalid(format!("the bridge needs pulses ≤ steps ≤ {MAX_STEPS} (got {pulses} pulses, {steps} steps)")));
+    }
     let bridge_hz = pulses as f64 / cycle;
     let error = (bridge_hz - fb).abs() / fb;
-    let exact = is_exact && s.pulses.is_none() && s.base_steps.is_none() && s.cycle_seconds.is_none();
+    let exact = is_exact && target_hz.is_none() && s.pulses.is_none() && s.base_steps.is_none() && s.cycle_seconds.is_none();
     let from = |sub: Option<u32>, bpm: f64| match sub {
         Some(x) => format!("{x} per beat at {bpm:.1} BPM"),
         None => "the selected component".to_string(),
     };
     let explanation = format!(
         "Track A's reference is {fa:.3} Hz ({}); Track B's is {fb_raw:.3} Hz ({}) ÷ {divider} = {fb:.3} Hz. \
-         FB / FA ≈ {pulses}/{base_steps}, so {pulses} pulses every {cycle:.3} s. The bridge plays E({pulses},{steps}): \
-         {:.1} ms steps on its own grid (Track A's grid is {:.1} ms), averaging {bridge_hz:.3} Hz{}. \
-         The average rate matches Track B's reference; individual notes do not all coincide with it.",
+         FB / FA ≈ {rel_pulses}/{base_steps}, so one cycle lasts {cycle:.3} s. The bridge plays E({pulses},{steps}): \
+         {:.1} ms steps on its own grid (Track A's grid is {:.1} ms), averaging {bridge_hz:.3} Hz, {:.0} notes per minute{}. {}",
         from(sub_a, config.bpm_a),
         from(sub_b, config.bpm_b),
         cycle / steps as f64 * 1000.0,
         1000.0 / fa,
-        if error < 1e-9 { String::new() } else { format!(" ({:.2} % from Track B's reference)", error * 100.0) }
+        bridge_hz * 60.0,
+        if error < 1e-9 { String::new() } else { format!(" ({:.2} % from Track B's reference)", error * 100.0) },
+        match target_hz {
+            None => "The average rate matches Track B's reference; individual notes do not all coincide with it.".to_string(),
+            Some(hz) => format!(
+                "The note count was chosen for density ({:.0} per minute asked for; Track A has {:.1} beats per cycle, Track B {:.1}), \
+                 so the average rate is not Track B's reference.",
+                hz * 60.0,
+                config.bpm_a / 60.0 * cycle,
+                config.bpm_b / 60.0 * cycle
+            ),
+        }
     );
     Ok(SingleBridgeSummary {
         freq_a: fa,
@@ -184,7 +207,165 @@ pub fn single_bridge(config: &TransitionConfig, fa_component: Option<f64>, fb_co
         clock_b_origin: 0.0,
         approximations,
         explanation,
+        matched_note: None,
+        relationship_pulses: rel_pulses,
+        fill_pulses: 0,
+        rotation_stops: Vec::new(),
+        step_stops: step_stops(pulses, cycle, config.bpm_a, config.bpm_b, Some((own_steps, own_steps as i32 - base_steps as i32))),
+        note_fits: Vec::new(),
+        pick_from_tracks: false,
+        picked_a: 0,
+        picked_b: 0,
+        picked_both: 0,
+        picked_none: 0,
     })
+}
+
+/// Beat subdivisions offered as step-count stops, with their names.
+const GRID_SUBDIVISIONS: [(u32, &str); 6] = [(1, "beats"), (2, "eighths"), (3, "triplets"), (4, "sixteenths"), (6, "sixteenth triplets"), (8, "32nds")];
+/// How far (in the track's own grid steps per cycle) a step count may be
+/// from a whole number of the track's subdivisions and still count as on its grid.
+const ON_GRID_TOLERANCE: f64 = 0.05;
+/// A bridge note within this many steps of a reference tick counts as on that grid.
+const ROTATION_TOLERANCE_STEPS: f64 = 0.25;
+
+fn push_stop(stops: &mut Vec<ValueStop>, value: i32, label: String, tag: &str) {
+    if let Some(s) = stops.iter_mut().find(|s| s.value == value) {
+        s.label = format!("{} · {label}", s.label);
+        if !s.tags.iter().any(|t| t == tag) {
+            s.tags.push(tag.into());
+        }
+    } else {
+        stops.push(ValueStop { value, label, tags: vec![tag.into()] });
+    }
+}
+
+/// Step counts worth choosing for a bridge of `pulses` notes per `cycle`
+/// seconds: every count whose grid is a whole number of one of the tracks'
+/// beat subdivisions per cycle (so bridge steps land on that track's beats,
+/// eighths, triplets, …), and the bridge's own grid `own = (steps, offset)`.
+/// Only counts in `pulses..=MAX_STEPS` are listed; sorted by value, with the
+/// reasons merged when two coincide.
+pub fn step_stops(pulses: u32, cycle: f64, bpm_a: f64, bpm_b: f64, own: Option<(u32, i32)>) -> Vec<ValueStop> {
+    let mut stops = Vec::new();
+    let fits = |n: f64| n >= pulses.max(1) as f64 && n <= MAX_STEPS as f64;
+    for (bpm, track, tag) in [(bpm_a, "A", "grid_a"), (bpm_b, "B", "grid_b")] {
+        if !(bpm > 0.0 && bpm.is_finite() && cycle > 0.0 && cycle.is_finite()) {
+            continue;
+        }
+        let beats = bpm / 60.0 * cycle;
+        for (sub, name) in GRID_SUBDIVISIONS {
+            let x = beats * sub as f64;
+            let n = x.round();
+            if (x - n).abs() <= ON_GRID_TOLERANCE && fits(n) {
+                push_stop(&mut stops, n as i32, format!("Track {track}'s {name}"), tag);
+            }
+        }
+    }
+    if let Some((n, offset)) = own.filter(|(n, _)| fits(*n as f64)) {
+        push_stop(&mut stops, n as i32, format!("Own grid (offset {offset:+})"), "own");
+    }
+    stops.sort_by_key(|s| s.value);
+    stops
+}
+
+/// Reference ticks inside `window`, folded into one bridge cycle (cycles
+/// start at `origin`), as fractional step positions in `0..steps`.
+fn folded_steps(ticks: &[f64], window: (f64, f64), origin: f64, cycle: f64, steps: u32) -> Vec<f64> {
+    if !(cycle > 0.0 && cycle.is_finite()) || steps == 0 {
+        return Vec::new();
+    }
+    let mut out: Vec<f64> =
+        ticks.iter().filter(|t| t.is_finite() && **t >= window.0 && **t < window.1).map(|t| (t - origin).rem_euclid(cycle) / cycle * steps as f64).collect();
+    out.sort_by(f64::total_cmp);
+    out.dedup_by(|x, y| (*x - *y).abs() < 1e-6);
+    out
+}
+
+/// Rotations of E(pulses, steps) worth choosing (rotation to the right, as
+/// in [`rb_rhythm::euclidean`]): those that put a note on the cycle's first
+/// step, and the one that puts the most notes within a quarter step of each
+/// track's reference ticks (`refs_a`, `refs_b`: fractional step positions in
+/// one cycle). Only the first `steps / gcd(pulses, steps)` rotations are
+/// considered, since the rest repeat the same patterns. Sorted by value.
+pub fn rotation_stops(pulses: u32, steps: u32, refs_a: &[f64], refs_b: &[f64]) -> Vec<ValueStop> {
+    let Ok(base) = rb_rhythm::euclidean(pulses, steps, 0) else { return Vec::new() };
+    let n = base.steps.len();
+    if n == 0 {
+        return Vec::new();
+    }
+    let on: Vec<bool> = base.steps.iter().map(|s| s.active).collect();
+    let period = n / gcd(pulses as u64, steps as u64).max(1) as usize;
+    let near = |r: usize, refs: &[f64]| {
+        (0..n)
+            .filter(|&i| on[i])
+            .filter(|&i| {
+                let pos = ((i + r) % n) as f64;
+                refs.iter().any(|&p| {
+                    let d = (p - pos).abs();
+                    d.min(n as f64 - d) <= ROTATION_TOLERANCE_STEPS
+                })
+            })
+            .count()
+    };
+    let best = |refs: &[f64]| {
+        let mut b: Option<(usize, usize)> = None;
+        for r in 0..period {
+            let c = near(r, refs);
+            if c > 0 && b.is_none_or(|b| c > b.1) {
+                b = Some((r, c));
+            }
+        }
+        b
+    };
+    let (best_a, best_b) = (best(refs_a), best(refs_b));
+    let mut out = Vec::new();
+    for r in 0..period {
+        let mut tags = Vec::new();
+        let mut parts = Vec::new();
+        if on[(n - r) % n] {
+            tags.push("start".to_string());
+            parts.push("Note on the cycle start".to_string());
+        }
+        for (b, track, tag) in [(best_a, "A", "fit_a"), (best_b, "B", "fit_b")] {
+            if b.is_some_and(|b| b.0 == r) {
+                tags.push(tag.to_string());
+                parts.push(format!("best fit to Track {track}"));
+            }
+        }
+        if tags.is_empty() {
+            continue;
+        }
+        let mut counts = Vec::new();
+        for (refs, track) in [(refs_a, "A"), (refs_b, "B")] {
+            if !refs.is_empty() {
+                counts.push(format!("{} of {pulses} notes on Track {track}'s grid", near(r, refs)));
+            }
+        }
+        let mut label = parts.join(", ");
+        if let Some(first) = label.get(0..1) {
+            label = first.to_uppercase() + &label[1..];
+        }
+        if !counts.is_empty() {
+            label = format!("{label} ({})", counts.join(", "));
+        }
+        out.push(ValueStop { value: r as i32, label, tags });
+    }
+    out
+}
+
+/// The fill voice's steps on the bridge's grid.
+pub fn fill_pattern(mode: FillMode, bridge: &Pattern) -> Pattern {
+    let n = bridge.steps.len();
+    let bools: Vec<bool> = (0..n)
+        .map(|i| match mode {
+            FillMode::Complement => !bridge.steps[i].active,
+            FillMode::EveryStep => true,
+            // An odd grid drops its last step: a long gap at the seam, not a double hit.
+            FillMode::EveryOther => i % 2 == 0 && !(n % 2 == 1 && n > 1 && i == n - 1),
+        })
+        .collect();
+    Pattern::from_bools(&bools, PatternKind::Custom)
 }
 
 /// Distance (s) from `t` to the nearest tick of the clock `origin + k / freq`.
@@ -236,6 +417,7 @@ pub fn compose_single(
     track_a_len: Option<f64>,
     track_b_len: Option<f64>,
 ) -> RbResult<TransitionPlan> {
+    let config = &config.normalized();
     config.validate()?;
     let tl = &config.timeline;
     let total = tl.total_duration();
@@ -274,7 +456,44 @@ pub fn compose_single(
     let origin = launch + s.phase_seconds;
     summary.cycle_origin = origin;
     let t0 = origin - ((origin - p_win.0) / cycle).ceil() * cycle;
+    // Rotations worth choosing: each track's reference ticks while it plays
+    // (from a cycle before it meets the bridge), folded into one bridge cycle.
+    let a_sound_end = tl.abs(tl.gain_a.end_of_sound().unwrap_or(tl.duration));
+    let refs_a = folded_steps(&a_ticks, (p_win.0.min(a_sound_end) - cycle, a_sound_end), origin, cycle, summary.steps);
+    let refs_b = folded_steps(&b_ticks, (launch, p_win.1.max(launch) + cycle), origin, cycle, summary.steps);
+    summary.rotation_stops = rotation_stops(summary.pulses, summary.steps, &refs_a, &refs_b);
+    // Every pitch class ranked against both tracks' harmony (for the note chips).
+    summary.note_fits = crate::harmony::rank_pitch_classes(a.and_then(|r| r.chroma.as_ref()), b.and_then(|r| r.chroma.as_ref()));
     let mut bridge_cfg = config.primary.clone();
+    // Bridge note: the common tone of both tracks' chroma, when asked for.
+    let mut note_line = None;
+    // Follow the tracks: Track A's notes, then Track B's (shared with the morph mode).
+    let bridge_note = match bridge_cfg.pitch {
+        PitchSpec::Fixed { note } => Some(note),
+        _ => None,
+    };
+    let follow = bridge_note.and_then(|_| crate::harmony::follow_tracks(config, a, b, track_a_len));
+    let mut ref_notes: (Option<u8>, Option<u8>) = (None, None);
+    if let (Some(f), Some(note)) = (&follow, bridge_note) {
+        // The references take their own track's strongest note, in their own register.
+        let own = |classes: &[u8], cfg: &VoiceConfig| match cfg.pitch {
+            PitchSpec::Fixed { note } => classes.first().map(|pc| crate::harmony::place_near(*pc, note)),
+            _ => None,
+        };
+        ref_notes = (own(&f.classes_a, &s.outgoing), own(&f.classes_b, &s.incoming));
+        note_line = Some(f.explanation(note));
+    } else if s.follow_tracks && bridge_note.is_some() {
+        note_line = Some(crate::harmony::NO_PITCH_ANALYSIS.to_string());
+    }
+    if s.match_note && !s.follow_tracks {
+        if let PitchSpec::Fixed { note } = bridge_cfg.pitch {
+            if let Some(m) = crate::harmony::match_note(a.and_then(|r| r.chroma.as_ref()), b.and_then(|r| r.chroma.as_ref()), note) {
+                bridge_cfg.pitch = PitchSpec::Fixed { note: m.note };
+                summary.matched_note = Some(m.note);
+                note_line = Some(m.explanation());
+            }
+        }
+    }
     bridge_cfg.rhythm = RhythmSpec::FixedEuclidean { pulses: summary.pulses, steps: summary.steps, rotation: s.rotation };
     bridge_cfg.auto_phase = false;
     bridge_cfg.phase_offset = 0.0;
@@ -300,6 +519,91 @@ pub fn compose_single(
         end_phase_correction: false,
     })?;
     let mut bridge = voice_from_grid(&g, &bridge_cfg, VoiceId::Primary, p_win, config.seed)?;
+    // Pick from both tracks: move the notes onto pulses the tracks play.
+    // Track B's candidates are its full rhythm (before the divider), counted
+    // from its first pulse at the launch like its reference clock.
+    let track_b_weight = |t: f64| {
+        let rel = t - tl.transition_start();
+        let ga = tl.gain_a.value_at(rel).clamp(0.0, 1.0);
+        let gb = if t >= launch - 1e-9 { tl.gain_b.value_at(rel).clamp(0.0, 1.0) } else { 0.0 };
+        if ga + gb > 1e-6 {
+            gb / (ga + gb)
+        } else if launch > a_sound_end + 1e-9 {
+            // The gap: hand over evenly from Track A's exit to Track B's launch.
+            ((t - a_sound_end) / (launch - a_sound_end)).clamp(0.0, 1.0)
+        } else if t >= launch {
+            1.0
+        } else {
+            0.0
+        }
+    };
+    let mut picking = if s.pick_from_tracks {
+        let b_full = grid(first_b, summary.freq_b_raw, -cycle, total + cycle);
+        let cands = crate::pick::candidates(&a_ticks, &b_full, -cycle, total + cycle, crate::pick::SAME_PULSE);
+        let mut used = vec![false; cands.len()];
+        let counts = crate::pick::snap_voice(&mut bridge, &cands, &mut used, track_b_weight, summary.step_seconds);
+        summary.pick_from_tracks = true;
+        summary.picked_a = counts.a;
+        summary.picked_b = counts.b;
+        summary.picked_both = counts.both;
+        summary.picked_none = counts.none;
+        Some((cands, used))
+    } else {
+        None
+    };
+    if let (Some(f), Some(note)) = (&follow, bridge_note) {
+        f.apply(&mut bridge, note);
+    }
+
+    // The fill (the secondary voice): a second sound on the same cycle and
+    // step grid, on the steps chosen by `fill_mode`. Its clock has the same
+    // origin and cycle as the bridge, so the two can never drift apart.
+    let mut fill = VoiceEvents::new(VoiceId::Secondary);
+    let fc = &config.secondary;
+    let f_win = (tl.abs(fc.entrance), tl.abs(fc.exit));
+    if fc.enabled && f_win.1 > f_win.0 {
+        let pattern = fill_pattern(s.fill_mode, &rb_rhythm::euclidean(summary.pulses, summary.steps, s.rotation)?);
+        let active = pattern.pulses();
+        if active > 0 {
+            let mut fill_cfg = fc.clone();
+            fill_cfg.rhythm = RhythmSpec::Custom;
+            fill_cfg.custom_pattern = Some(pattern);
+            fill_cfg.auto_phase = false;
+            fill_cfg.phase_offset = 0.0;
+            fill_cfg.rotation = 0;
+            fill_cfg.swing = 0.0;
+            let f0 = origin - ((origin - f_win.0) / cycle).ceil() * cycle;
+            let rate = active as f64 / cycle;
+            let fg = build_grid(&GridRequest {
+                voice: VoiceId::Secondary,
+                config: fill_cfg.clone(),
+                morph: MorphSpec { bpm_a: config.bpm_a, bpm_b: config.bpm_a, freq_a: rate, freq_b: rate, curve: Curve::Linear, min_steps: 1, bar_beats: 4.0 },
+                morph_window: (f0, f_win.1),
+                grid_window: (f0, f_win.1.max(f0)),
+                align_start: Vec::new(),
+                align_end: Vec::new(),
+                context: PatternContext::default(),
+                end_phase_correction: false,
+            })?;
+            fill = voice_from_grid(&fg, &fill_cfg, VoiceId::Secondary, f_win, config.seed)?;
+            // The fill takes the pulses the bridge left free.
+            if let Some((cands, used)) = picking.as_mut() {
+                crate::pick::snap_voice(&mut fill, cands, used, track_b_weight, summary.step_seconds);
+            }
+            // Quieter under the tracks, full level where neither track sounds.
+            let under = if s.fill_under_tracks.is_finite() { s.fill_under_tracks.clamp(0.0, 1.0) } else { 1.0 };
+            if under < 1.0 {
+                for e in &mut fill.events {
+                    let rel = e.time - tl.transition_start();
+                    let ga = tl.gain_a.value_at(rel);
+                    let gb = if e.time >= launch - 1e-9 { tl.gain_b.value_at(rel) } else { 0.0 };
+                    let tracks = ga.max(gb).clamp(0.0, 1.0);
+                    scale_velocity(e, under + (1.0 - under) * (1.0 - tracks));
+                }
+            }
+            summary.fill_pulses = active;
+        }
+    }
 
     // Handovers: equal-power crossfades between the references and the bridge.
     let eo = s.entry_overlap.max(0.0);
@@ -314,14 +618,20 @@ pub fn compose_single(
             scale_velocity(e, ((e.time - exit_start) / xo * FRAC_PI_2).cos());
         }
     }
-    let o = &s.outgoing;
+    let with_note = |cfg: &VoiceConfig, note: Option<u8>| {
+        let mut c = cfg.clone();
+        if let Some(n) = note {
+            c.pitch = PitchSpec::Fixed { note: n };
+        }
+        c
+    };
+    let (o, i) = (&with_note(&s.outgoing, ref_notes.0), &with_note(&s.incoming, ref_notes.1));
     let mut source_a = reference_events(VoiceId::SourceA, o, &a_ticks, (tl.abs(o.entrance), entry_end), 1.0 / fa);
     for e in &mut source_a.events {
         if eo > 0.0 && e.time >= p_win.0 {
             scale_velocity(e, ((e.time - p_win.0) / eo * FRAC_PI_2).cos());
         }
     }
-    let i = &s.incoming;
     let mut source_b = reference_events(VoiceId::SourceB, i, &b_ticks, (exit_start, tl.abs(i.exit)), 1.0 / fb);
     for e in &mut source_b.events {
         if xo > 0.0 && e.time < p_win.1 {
@@ -358,12 +668,54 @@ pub fn compose_single(
     markers.sort_by(|x, y| x.time.total_cmp(&y.time));
 
     let mut notes = vec![summary.explanation.clone()];
+    notes.extend(note_line);
     if !gated.is_empty() {
         notes.push(format!("Dynamic gating skipped {} reference notes (shown dimmed).", gated.len()));
     }
+    if summary.pick_from_tracks {
+        notes.push(format!(
+            "Pick from both tracks: of the bridge's notes, {} moved onto Track A's pulses, {} onto Track B's and {} onto pulses both tracks play{}. Track A's pulses are preferred while it leads, Track B's once it takes over. The Strudel and Klang exports still write the Euclidean grid; MIDI and stems have the moved notes.",
+            summary.picked_a,
+            summary.picked_b,
+            summary.picked_both,
+            if summary.picked_none > 0 { format!("; {} had no pulse near and stayed on the grid", summary.picked_none) } else { String::new() }
+        ));
+    }
+    if summary.fill_pulses > 0 && summary.pick_from_tracks {
+        notes.push(format!(
+            "Fill: {} plays {} notes per cycle on the track pulses the bridge left free. It is at {:.0} % level under the tracks and full level in the gap.",
+            fc.instrument.kind.label().to_lowercase(),
+            summary.fill_pulses,
+            s.fill_under_tracks.clamp(0.0, 1.0) * 100.0
+        ));
+    }
+    if summary.fill_pulses > 0 && !summary.pick_from_tracks {
+        let together = match s.fill_mode {
+            FillMode::Complement => format!(
+                "; bridge and fill together play every step, one even pulse of {:.1} ms",
+                summary.step_seconds * 1000.0
+            ),
+            _ => String::new(),
+        };
+        notes.push(format!(
+            "Fill: {} plays {} notes per cycle on the bridge's own grid{together}. It is at {:.0} % level under the tracks and full level in the gap.",
+            fc.instrument.kind.label().to_lowercase(),
+            summary.fill_pulses,
+            s.fill_under_tracks.clamp(0.0, 1.0) * 100.0
+        ));
+    }
     let mut plan = TransitionPlan {
-        config: config.clone(),
-        voices: vec![bridge, VoiceEvents::new(VoiceId::Secondary)],
+        config: {
+            // The plan carries the effective bridge note, so exports use it too.
+            let mut c = config.clone();
+            if summary.matched_note.is_some() {
+                c.primary.pitch = bridge_cfg.pitch.clone();
+            }
+            c.single.outgoing.pitch = o.pitch.clone();
+            c.single.incoming.pitch = i.pitch.clone();
+            c
+        },
+        voices: vec![bridge, fill],
         source_a,
         source_b,
         morph_table: morph_table(&g.clock, 0.0, total, 0.05),
@@ -376,6 +728,7 @@ pub fn compose_single(
         notes,
         single: Some(summary),
         gated,
+        note_follow: follow.as_ref().zip(bridge_note).map(|(f, note)| f.summary(note)),
     };
     for n in plan_nudges(&plan) {
         plan.notes.push(n.note_line());
@@ -389,7 +742,12 @@ pub fn bridge_metrics(plan: &TransitionPlan, tolerance: f64) -> Option<BridgeMet
     let s = plan.single.as_ref()?;
     let p = plan.primary()?;
     let c = p.cycles.iter().find(|c| p.events.iter().filter(|e| e.cycle == c.index).count() as u32 == c.pulses)?;
-    let times: Vec<f64> = (0..c.steps as usize).filter(|i| c.pattern.steps.get(*i).is_some_and(|st| st.active)).map(|i| c.start + i as f64 * s.step_seconds).collect();
+    // Picked notes sit on the tracks' pulses, not on the step grid.
+    let times: Vec<f64> = if s.pick_from_tracks {
+        p.events.iter().filter(|e| e.cycle == c.index).map(|e| e.time).collect()
+    } else {
+        (0..c.steps as usize).filter(|i| c.pattern.steps.get(*i).is_some_and(|st| st.active)).map(|i| c.start + i as f64 * s.step_seconds).collect()
+    };
     if times.is_empty() {
         return None;
     }
@@ -499,6 +857,37 @@ mod tests {
     }
 
     #[test]
+    fn step_stops_land_on_the_tracks_grids() {
+        // 6 s cycle: Track A (120 BPM) has 12 beats, Track B (170 BPM) 17.
+        let v: Vec<i32> = step_stops(17, 6.0, 120.0, 170.0, Some((41, 5))).iter().map(|s| s.value).collect();
+        assert_eq!(v, vec![17, 24, 34, 36, 41, 48, 51, 68, 72, 96, 102]);
+        let s = step_stops(17, 6.0, 120.0, 170.0, Some((41, 5)));
+        let at = |n: i32| s.iter().find(|x| x.value == n).unwrap();
+        assert_eq!(at(36).tags, vec!["grid_a"]);
+        assert_eq!(at(34).tags, vec!["grid_b"]);
+        assert_eq!(at(41).tags, vec!["own"]);
+        // A cycle that is not a whole number of beats offers no grid stops.
+        assert!(step_stops(4, 6.1, 120.0, 170.0, None).is_empty());
+    }
+
+    #[test]
+    fn rotation_stops_mark_the_start_and_the_best_fits() {
+        // E(4,16): notes on 0,4,8,12, so only 4 distinct rotations; only
+        // rotation 0 has a note on the cycle start. Track A's ticks sit on
+        // steps 2,6,10,14: rotation 2 fits them all.
+        let s = rotation_stops(4, 16, &[2.0, 6.0, 10.0, 14.0], &[]);
+        let v: Vec<(i32, Vec<String>)> = s.iter().map(|x| (x.value, x.tags.clone())).collect();
+        assert_eq!(v, vec![(0, vec!["start".to_string()]), (2, vec!["fit_a".to_string()])]);
+        assert!(s[1].label.contains("4 of 4 notes on Track A's grid"));
+        // The demo bridge: every stop is a distinct rotation inside 0..steps.
+        let plan = demo_plan(&TransitionConfig::single_bridge_demo(120.0, 170.0));
+        let sb = plan.single.unwrap();
+        assert!(!sb.rotation_stops.is_empty());
+        assert!(sb.rotation_stops.iter().all(|x| (0..sb.steps as i32).contains(&x.value)));
+        assert_eq!(sb.rotation_stops.iter().filter(|x| x.tags.iter().any(|t| t == "start")).count(), sb.pulses as usize);
+    }
+
+    #[test]
     fn one_continuous_pattern_aligned_to_track_b_launch() {
         let cfg = TransitionConfig::single_bridge_demo(120.0, 170.0);
         let plan = demo_plan(&cfg);
@@ -605,5 +994,185 @@ mod tests {
         cfg0.single.grid_offset = 0;
         let m0 = bridge_metrics(&demo_plan(&cfg0), 0.02).unwrap();
         assert!((m0.near_a - 1.0).abs() < 1e-12); // E(17,36) sits entirely on Track A's grid
+    }
+
+    #[test]
+    fn fill_shares_the_bridge_grid_and_fills_the_gap() {
+        let cfg = TransitionConfig::single_bridge_demo(120.0, 170.0);
+        let plan = demo_plan(&cfg);
+        let s = plan.single.as_ref().unwrap();
+        assert_eq!((s.pulses, s.steps, s.fill_pulses), (17, 41, 24));
+        let (bridge, fill) = (plan.primary().unwrap(), plan.secondary().unwrap());
+        assert!(!fill.events.is_empty());
+        // One cycle in the gap (Track A ended at 48 s, Track B starts at 56 s):
+        // bridge + fill together are every step, evenly spaced.
+        let (c0, c1) = (s.cycle_origin - s.cycle_seconds, s.cycle_origin);
+        let mut times: Vec<f64> = bridge.events.iter().chain(&fill.events).map(|e| e.time).filter(|t| *t >= c0 - 1e-6 && *t < c1 - 1e-6).collect();
+        times.sort_by(f64::total_cmp);
+        assert_eq!(times.len(), 41);
+        assert!(times.windows(2).all(|w| (w[1] - w[0] - s.step_seconds).abs() < 1e-4), "bridge + fill must be one even pulse");
+        // Louder in the gap than under Track A.
+        let level = |from: f64, to: f64| fill.events.iter().filter(|e| e.time >= from && e.time < to).map(|e| e.velocity as u32).max().unwrap_or(0);
+        assert!(level(50.0, 55.0) > level(28.0, 40.0), "the fill must be loudest where neither track plays");
+        // Switched off: no fill, and the bridge is unchanged.
+        let mut off = cfg.clone();
+        off.secondary.enabled = false;
+        let p_off = demo_plan(&off);
+        assert!(p_off.secondary().unwrap().events.is_empty());
+        assert_eq!(p_off.primary().unwrap().events, bridge.events);
+        // The other fill modes.
+        for (mode, want) in [(FillMode::EveryStep, 41), (FillMode::EveryOther, 20)] {
+            let mut c = cfg.clone();
+            c.single.fill_mode = mode;
+            assert_eq!(demo_plan(&c).single.unwrap().fill_pulses, want, "{mode:?}");
+        }
+    }
+
+    #[test]
+    fn picking_from_both_tracks_moves_notes_onto_their_pulses() {
+        let cfg = TransitionConfig::single_bridge_demo(120.0, 170.0);
+        let off = demo_plan(&cfg);
+        let mut on_cfg = cfg.clone();
+        on_cfg.single.pick_from_tracks = true;
+        let on = demo_plan(&on_cfg);
+        let s = on.single.as_ref().unwrap();
+        assert!(s.pick_from_tracks);
+        let (bridge, bridge_off) = (on.primary().unwrap(), off.primary().unwrap());
+        // Same notes, same cycles: only the times moved.
+        assert_eq!(bridge.events.len(), bridge_off.events.len());
+        assert_eq!(s.picked_a + s.picked_b + s.picked_both + s.picked_none, bridge.events.len() as u32);
+        assert_eq!(s.picked_none, 0, "every note has a track pulse within reach");
+        let on_a = |t: f64| clock_distance(t, s.clock_a_origin, s.freq_a) < 1e-6;
+        let on_b = |t: f64| clock_distance(t, s.clock_b_origin, s.freq_b_raw) < 1e-6;
+        assert!(bridge.events.iter().all(|e| on_a(e.time) || on_b(e.time)), "every note on a track pulse");
+        // Track A's pulses while it leads, Track B's once it has taken over.
+        let at = |label: &str| on.markers.iter().find(|m| m.label == label).unwrap().time;
+        let (a_exit, launch) = (at("Track A exit"), at("Track B launch"));
+        let early: Vec<f64> = bridge.events.iter().map(|e| e.time).filter(|t| *t < a_exit - 8.0).collect();
+        let late: Vec<f64> = bridge.events.iter().map(|e| e.time).filter(|t| *t > launch + 8.0).collect();
+        assert!(!early.is_empty() && !late.is_empty());
+        assert!(early.iter().all(|t| on_a(*t)), "early notes on Track A's pulses");
+        assert!(late.iter().all(|t| on_b(*t)), "late notes on Track B's pulses");
+        // No two notes (bridge or fill) share a pulse, and both stay in order.
+        let fill = on.secondary().unwrap();
+        let mut all: Vec<f64> = bridge.events.iter().chain(&fill.events).map(|e| e.time).collect();
+        all.sort_by(f64::total_cmp);
+        assert!(all.windows(2).all(|w| w[1] - w[0] > 1e-6), "a pulse is used once");
+        assert!(bridge.events.windows(2).all(|w| w[0].time < w[1].time && w[0].time + w[0].duration <= w[1].time));
+        // Off by default: the plan is unchanged.
+        assert_eq!(TransitionConfig::single_bridge_demo(120.0, 170.0).single.pick_from_tracks, false);
+    }
+
+    #[test]
+    fn bridge_follows_track_a_then_track_b() {
+        let mut cfg = TransitionConfig::single_bridge_demo(120.0, 170.0);
+        cfg.single.follow_tracks = true;
+        let (la, lb) = cfg.demo_track_lengths();
+        let (mut a, mut b) = known_demo_analyses(cfg.bpm_a, cfg.bpm_b, la.max(lb));
+        let chroma = |classes: &[(usize, f32)]| {
+            let mut c = vec![0.0f32; 12];
+            for &(p, v) in classes {
+                c[p] = v;
+            }
+            rb_core::ChromaSummary { chroma: c, ..Default::default() }
+        };
+        a.chroma = Some(chroma(&[(0, 0.5), (7, 0.3), (4, 0.2)])); // C G (E is too weak)
+        b.chroma = Some(chroma(&[(9, 0.6), (4, 0.4)])); // A E
+        let plan = compose(&cfg, Some(&a), Some(&b), Some(la), Some(lb)).unwrap();
+        let s = plan.note_follow.as_ref().unwrap();
+        // Near the bridge's C3 (48): C3 G2, then A2 E3.
+        assert_eq!((s.notes_a.clone(), s.notes_b.clone()), (vec![48, 43], vec![45, 52]));
+        // The notes change at Track B's launch (56 s) by default.
+        assert_eq!(s.change_time, 56.0);
+        let bridge = plan.primary().unwrap();
+        assert!(bridge.events.iter().filter(|e| e.time < 56.0 - 1e-6).all(|e| [48, 43].contains(&e.note)));
+        assert!(bridge.events.iter().filter(|e| e.time >= 56.0 - 1e-6).all(|e| [45, 52].contains(&e.note)));
+        // Both notes of each set are used, and a cycle always starts on the strongest.
+        assert!(bridge.events.iter().any(|e| e.note == 43) && bridge.events.iter().any(|e| e.note == 52));
+        assert!(bridge.events.iter().filter(|e| e.step == 0 && e.time < 55.0).all(|e| e.note == 48));
+        // The references take their own track's strongest note in their own register.
+        assert!(plan.source_a.events.iter().all(|e| e.note == 60));
+        assert!(plan.source_b.events.iter().all(|e| e.note == 45));
+        // With note patterns the bridge plays each track's note at that
+        // position of its bars; unclear steps fall back to the strongest notes.
+        let pattern = |steps: &[Option<u8>]| rb_core::NotePattern {
+            steps: steps.to_vec(),
+            confidence: vec![1.0; steps.len()],
+            steps_per_beat: 2,
+            step_seconds: 0.25,
+            origin_seconds: 0.0,
+        };
+        let (mut pa, mut pb) = (a.clone(), b.clone());
+        pa.chroma.as_mut().unwrap().pattern = Some(pattern(&[Some(2), None])); // D, then unclear
+        pb.chroma.as_mut().unwrap().pattern = Some(pattern(&[Some(11)])); // B throughout
+        let with = compose(&cfg, Some(&pa), Some(&pb), Some(la), Some(lb)).unwrap();
+        let ws = with.note_follow.as_ref().unwrap();
+        assert_eq!((ws.pattern_a.clone(), ws.pattern_b.clone()), (vec![Some(50), None], vec![Some(47)]));
+        let wb = with.primary().unwrap();
+        assert!(wb.events.iter().filter(|e| e.time < 56.0 - 1e-6).all(|e| [50, 48, 43].contains(&e.note)));
+        assert!(wb.events.iter().any(|e| e.note == 50) && wb.events.iter().filter(|e| e.time < 55.0).any(|e| e.note != 50));
+        assert!(wb.events.iter().filter(|e| e.time >= 56.0 - 1e-6).all(|e| e.note == 47));
+        // Switched off: the strongest notes in turn, as before.
+        let mut no_pattern = cfg.clone();
+        no_pattern.single.follow_pattern = false;
+        assert_eq!(compose(&no_pattern, Some(&pa), Some(&pb), Some(la), Some(lb)).unwrap().primary().unwrap().events, bridge.events);
+        // Changing when Track A ends instead (48 s).
+        cfg.single.note_change = 0.0;
+        let early = compose(&cfg, Some(&a), Some(&b), Some(la), Some(lb)).unwrap();
+        assert_eq!(early.note_follow.as_ref().unwrap().change_time, 48.0);
+        // Without a pitch analysis the bridge keeps its note.
+        let plain = demo_plan(&cfg);
+        assert!(plain.note_follow.is_none());
+        assert!(plain.primary().unwrap().events.iter().all(|e| e.note == 48));
+    }
+
+    #[test]
+    fn morph_mode_follows_the_tracks_too() {
+        let mut cfg = TransitionConfig::demo(120.0, 170.0);
+        cfg.single.follow_tracks = true;
+        let (mut a, mut b) = known_demo_analyses(cfg.bpm_a, cfg.bpm_b, 32.0);
+        let chroma = |pc: usize| {
+            let mut c = vec![0.0f32; 12];
+            c[pc] = 1.0;
+            rb_core::ChromaSummary { chroma: c, ..Default::default() }
+        };
+        a.chroma = Some(chroma(0)); // C
+        b.chroma = Some(chroma(9)); // A
+        let plan = compose(&cfg, Some(&a), Some(&b), Some(32.0), Some(32.0)).unwrap();
+        assert!(plan.single.is_none());
+        // Near the morph voice's own note (A4 = 69): C5, then A4.
+        let f = plan.note_follow.as_ref().unwrap();
+        assert_eq!((f.notes_a.clone(), f.notes_b.clone()), (vec![72], vec![69]));
+        let p = plan.primary().unwrap();
+        assert!(!p.events.is_empty());
+        assert!(p.events.iter().all(|e| e.note == if e.time < f.change_time - 1e-9 { 72 } else { 69 }));
+        // Off: the voice keeps its own note.
+        cfg.single.follow_tracks = false;
+        let plain = compose(&cfg, Some(&a), Some(&b), Some(32.0), Some(32.0)).unwrap();
+        assert!(plain.note_follow.is_none() && plain.primary().unwrap().events.iter().all(|e| e.note == 69));
+    }
+
+    #[test]
+    fn density_changes_the_note_count_but_not_the_cycle() {
+        let mut cfg = TransitionConfig::single_bridge_demo(120.0, 170.0);
+        cfg.single.density = BridgeDensity::Between;
+        let s = single_bridge(&cfg, None, None).unwrap();
+        // √(120 · 170) ≈ 142.8 per minute → 14 notes in the 6 s cycle (A has 12 beats, B has 17).
+        assert_eq!((s.pulses, s.relationship_pulses, s.base_steps, s.steps), (14, 17, 36, 41));
+        assert!((s.cycle_seconds - 6.0).abs() < 1e-12 && !s.exact);
+        cfg.single.density = BridgeDensity::Target;
+        cfg.single.density_bpm = 120.0;
+        assert_eq!(single_bridge(&cfg, None, None).unwrap().pulses, 12);
+        // A dense target widens the grid rather than failing.
+        cfg.single.density_bpm = 600.0;
+        let s = single_bridge(&cfg, None, None).unwrap();
+        assert_eq!((s.pulses, s.steps), (60, 60));
+        cfg.single.density_bpm = 0.0;
+        assert!(single_bridge(&cfg, None, None).is_err());
+        // The plan composes with the fill on the new pattern.
+        cfg.single.density = BridgeDensity::Between;
+        let plan = demo_plan(&cfg);
+        assert_eq!(plan.single.as_ref().unwrap().fill_pulses, 41 - 14);
+        check_continuity(plan.primary().unwrap()).unwrap();
     }
 }

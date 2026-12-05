@@ -7,10 +7,20 @@ import '../theme.dart';
 
 /// Geometry shared by the painter and hit-testing.
 class RingGeometry {
-  RingGeometry(Size size) : center = size.center(Offset.zero), outer = math.min(size.width, size.height) / 2 - 18;
+  RingGeometry(Size size) : center = size.center(Offset.zero), rim = math.min(size.width, size.height) / 2 - 14;
   final Offset center;
-  final double outer;
-  double get inner => outer * 0.66;
+
+  /// Track A's ring (outermost).
+  final double rim;
+
+  /// Primary bridge voice.
+  double get outer => rim * 0.8;
+
+  /// Secondary bridge voice.
+  double get inner => rim * 0.58;
+
+  /// Track B's ring (innermost).
+  double get core => rim * 0.36;
 
   double radiusFor(VoiceId v) => v == VoiceId.primary ? outer : inner;
 
@@ -32,10 +42,14 @@ class RingGeometry {
   }
 }
 
-/// Concentric Euclidean rings: primary (outer, teal) and secondary (inner,
-/// amber) for the cycles that contain the display time, with the playhead,
-/// the polygon through the active pulses, flashes for notes that just
-/// sounded and tick marks for the source rhythms' pulses in the same window.
+/// Four concentric rings over the primary cycle that contains the display
+/// time: Track A's rhythm (outermost, cyan), the primary voice (teal), the
+/// secondary voice (amber) and Track B's rhythm (innermost, purple), with
+/// the playhead, a polygon through each ring's pulses and flashes for notes
+/// that just sounded. The tracks' pulses sit at their true times, not on the
+/// bridge grid. A track's rhythm is fixed, so where it is not sounding
+/// (Track B before its launch, Track A after it has faded) its pulse rate
+/// continues with the same dots; only sounding pulses flash.
 class CircularEuclidPainter extends CustomPainter {
   CircularEuclidPainter({
     required this.time,
@@ -62,31 +76,89 @@ class CircularEuclidPainter extends CustomPainter {
       ..color = RbColors.grid
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1;
-    canvas.drawCircle(g.center, g.outer, grid);
-    canvas.drawCircle(g.center, g.inner, grid);
+    for (final r in [g.rim, g.outer, g.inner, g.core]) {
+      canvas.drawCircle(g.center, r, grid);
+    }
 
     final p = primary;
     if (p != null) {
-      _ticks(canvas, g, p, plan.sourceA, RbColors.trackA, g.outer + 6);
-      _ticks(canvas, g, p, plan.sourceB, RbColors.trackB, g.outer + 12);
+      _source(canvas, g, p, plan.sourceA, plan.freqA, true, g.rim, RbColors.trackA);
+      _source(canvas, g, p, plan.sourceB, plan.freqB, false, g.core, RbColors.trackB);
     }
     _ring(canvas, g, p, plan.primary, g.outer, RbColors.primary, primaryDim);
     final s = secondary;
     final shared = p != null && s != null && (p.start - s.start).abs() < 1e-3 && (p.duration - s.duration).abs() < 1e-3;
     _ring(canvas, g, s, plan.secondary, g.inner, RbColors.secondary, secondaryDim);
-    if (p != null) _playhead(canvas, g, p, shared ? g.outer : g.outer, RbColors.playhead);
+    if (p != null) _playhead(canvas, g, p, g.rim, RbColors.playhead);
     if (s != null && !shared) _playhead(canvas, g, s, g.inner, RbColors.secondary);
   }
 
-  void _ticks(Canvas canvas, RingGeometry g, CycleInfo c, VoiceEvents src, Color color, double r) {
-    final paint = Paint()
-      ..color = color.withValues(alpha: 0.8)
-      ..strokeWidth = 2;
-    for (final e in src.events) {
-      if (e.time < c.start || e.time >= c.end) continue;
-      final a = -math.pi / 2 + 2 * math.pi * (e.time - c.start) / c.duration;
-      final d = Offset(math.cos(a), math.sin(a));
-      canvas.drawLine(g.center + d * (r - 3), g.center + d * (r + 3), paint);
+  /// Most dots extending a silent track's rhythm on one ring.
+  static const _maxExtended = 256;
+
+  /// One track's rhythm over the window of cycle `c`. Sounding pulses are the
+  /// engine's own source events; `forward` says which way the pulse rate
+  /// continues where the track is silent (Track A: after its last pulse,
+  /// Track B: before its first).
+  void _source(Canvas canvas, RingGeometry g, CycleInfo c, VoiceEvents src, double freq, bool forward, double r, Color color) {
+    if (c.duration <= 0) return;
+    Offset at(double t) {
+      final a = -math.pi / 2 + 2 * math.pi * (t - c.start) / c.duration;
+      return g.center + Offset(math.cos(a), math.sin(a)) * r;
+    }
+
+    final ev = src.events;
+    final played = <double>[];
+    for (var k = src.firstEventIndexAfter(c.start); k < ev.length && ev[k].time < c.end; k++) {
+      played.add(ev[k].time);
+    }
+    final extended = <double>[];
+    if (freq > 0 && ev.isNotEmpty) {
+      final period = 1 / freq;
+      if (forward) {
+        final last = ev.last.time;
+        final k0 = math.max(1, ((c.start - last) / period).ceil());
+        for (var k = k0; extended.length < _maxExtended; k++) {
+          final t = last + k * period;
+          if (t >= c.end - 1e-9) break;
+          extended.add(t);
+        }
+      } else {
+        final first = ev.first.time;
+        final k0 = math.max(1, ((first - c.end) / period).floor() + 1);
+        for (var k = k0; extended.length < _maxExtended; k++) {
+          final t = first - k * period;
+          if (t < c.start) break;
+          extended.add(t);
+        }
+      }
+    }
+    final all = [...played, ...extended]..sort();
+    if (all.length > 2) {
+      final path = Path();
+      for (final (k, t) in all.indexed) {
+        final q = at(t);
+        k == 0 ? path.moveTo(q.dx, q.dy) : path.lineTo(q.dx, q.dy);
+      }
+      path.close();
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = color.withValues(alpha: 0.25)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1,
+      );
+    }
+    final dot = Paint()..color = color;
+    for (final t in extended) {
+      canvas.drawCircle(at(t), 3.2, dot);
+    }
+    for (final t in played) {
+      final q = at(t);
+      final age = time - t;
+      final f = age >= 0 && age < flash ? 1 - age / flash : 0.0;
+      if (f > 0) canvas.drawCircle(q, 7 + 4 * f, Paint()..color = color.withValues(alpha: 0.35 * f));
+      canvas.drawCircle(q, 3.2 + 1.5 * f, Paint()..color = Color.lerp(color, Colors.white, 0.6 * f)!);
     }
   }
 
@@ -142,7 +214,7 @@ class CircularEuclidPainter extends CustomPainter {
     final a = -math.pi / 2 + 2 * math.pi * frac;
     canvas.drawLine(
       g.center,
-      g.center + Offset(math.cos(a), math.sin(a)) * (r + 4),
+      g.center + Offset(math.cos(a), math.sin(a)) * (r + 5),
       Paint()
         ..color = color.withValues(alpha: 0.8)
         ..strokeWidth = 1.5,

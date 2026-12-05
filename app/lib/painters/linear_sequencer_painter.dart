@@ -46,7 +46,8 @@ class LinearSequencerPainter extends CustomPainter {
       final color = colorOf(v);
       final voice = plan.voice(v);
       final bridge = v == VoiceId.primary || v == VoiceId.secondary;
-      if (bridge && !absolute) {
+      // Notes picked from the tracks' pulses are off the step grid: ticks.
+      if (bridge && !absolute && !(plan.single?.pickFromTracks ?? false)) {
         final c = voice.cycleAt(time) ?? _nearest(voice, time);
         if (c != null && c.steps > 0) {
           final cw = size.width / c.steps;

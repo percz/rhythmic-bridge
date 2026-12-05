@@ -10,12 +10,12 @@ use rb_core::{Pattern, PatternKind, Step};
 /// 0.4 and accented at 0.85 or more, and its velocity is the weight. The kind
 /// is `Extracted` with an empty component id (the caller fills it in).
 ///
-/// Empty onsets, `steps == 0` or a non-positive period give `steps` inactive
-/// steps.
+/// Empty onsets, `steps == 0`, a non-finite `period_start` or a non-positive
+/// (or non-finite) period give `steps` inactive steps.
 pub fn extracted_pattern(onsets: &[f64], period_start: f64, period_len: f64, steps: u32) -> Pattern {
     let n = steps.min(crate::MAX_STEPS) as usize;
     let kind = PatternKind::Extracted { component_id: String::new() };
-    if n == 0 || onsets.is_empty() || !(period_len.is_finite() && period_len > 0.0) {
+    if n == 0 || onsets.is_empty() || !period_start.is_finite() || !(period_len.is_finite() && period_len > 0.0) {
         return Pattern { steps: vec![Step::off(); n], kind };
     }
     let mut counts = vec![0u32; n];
@@ -133,5 +133,21 @@ mod tests {
         assert_eq!(resample_pattern(&fine, 4).ascii(), "x.x.");
         assert_eq!(resample_pattern(&p, 0), p);
         assert_eq!(resample_pattern(&p, 4), p);
+    }
+}
+
+#[cfg(test)]
+mod review_tests {
+    use super::*;
+
+    #[test]
+    fn non_finite_period_start_gives_no_pulses() {
+        for start in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let p = extracted_pattern(&[0.5, 1.0, 1.5], start, 2.0, 8);
+            assert_eq!(p.len(), 8);
+            assert_eq!(p.pulses(), 0, "period_start {start}");
+        }
+        assert_eq!(extracted_pattern(&[1.0], 0.0, f64::INFINITY, 8).pulses(), 0);
+        assert_eq!(extracted_pattern(&[1.0], 0.0, f64::NAN, 8).pulses(), 0);
     }
 }

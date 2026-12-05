@@ -175,6 +175,18 @@ fn click_trains_are_detected_in_their_bands() {
     }
     let kick_band = result.bands.iter().find(|b| b.band.id == "kick").unwrap();
     assert!(kick_band.peaks.iter().any(|p| p.component_id.as_deref() == Some(kick.id.as_str())));
+    // Stage A per band: log energy (0 dB at the loudest frame, floored at
+    // −90), the onset envelope and the onset timestamps themselves: 48 kicks
+    // at 0.05 + k/2 s, each within 5 ms of the audible attack.
+    assert!(kick_band.energy_db.iter().copied().fold(f32::MIN, f32::max).abs() < 1e-6);
+    assert!(kick_band.energy_db.iter().all(|&e| (-90.0..=0.0).contains(&e)));
+    assert_eq!(kick_band.onsets.len(), 48, "{:?}", kick_band.onsets);
+    for (k, o) in kick_band.onsets.iter().enumerate() {
+        assert!((o - (0.05 + k as f64 * 0.5)).abs() < 0.006, "kick onset {k} at {o}");
+    }
+    let synth_band = result.bands.iter().find(|b| b.band.id == "synth").unwrap();
+    assert_eq!(synth_band.onsets.len(), 144, "{:?}", synth_band.onsets);
+    assert!(synth_band.onsets.iter().enumerate().all(|(k, o)| (o - (0.02 + k as f64 / 6.0)).abs() < 0.006), "{:?}", synth_band.onsets);
     assert!((result.region.end - 24.0).abs() < 1e-9 && result.region.start == 0.0);
     assert_eq!(result.analysis_sample_rate, 22_050);
 }
@@ -210,11 +222,13 @@ fn phase_sign_from_audio_click_train() {
         let c = component_near(&result, "kick", 3.0, 0.01).unwrap_or_else(|| panic!("amp {amp}: {:?}", result.components));
         let d = (c.phase_seconds - 0.1).rem_euclid(1.0 / 3.0);
         let err = d.min(1.0 / 3.0 - d);
-        assert!(err < 0.015, "amp {amp}: phase {} (error {err:.4})", c.phase_seconds);
+        // Within 8 ms over a 24 dB amplitude range (log compression makes
+        // quiet onsets register slightly later than loud ones).
+        assert!(err < 0.008, "amp {amp}: phase {} (error {err:.4})", c.phase_seconds);
         // Onsets snap to the same grid.
         assert!(c.onsets.len() > 60, "{} onsets", c.onsets.len());
         let mean_err: f64 = c.onsets.iter().map(|o| { let d = (o - 0.1).rem_euclid(1.0 / 3.0); d.min(1.0 / 3.0 - d) }).sum::<f64>() / c.onsets.len() as f64;
-        assert!(mean_err < 0.02, "amp {amp}: mean onset error {mean_err}");
+        assert!(mean_err < 0.008, "amp {amp}: mean onset error {mean_err}");
     }
 }
 
@@ -231,7 +245,7 @@ fn bpm_120_four_on_the_floor_with_eight_hz_hats() {
     assert!((bpm.candidates[0].score - 1.0).abs() < 1e-9);
     // The beat phase lands on a kick (kicks at 0, 0.5, 1.0, ... s).
     let d = bpm.beat_phase_seconds.rem_euclid(0.5);
-    assert!(d.min(0.5 - d) < 0.015, "beat phase {}", bpm.beat_phase_seconds);
+    assert!(d.min(0.5 - d) < 0.008, "beat phase {}", bpm.beat_phase_seconds);
     let kick = component_near(&result, "kick", 2.0, 0.01).expect("kick 2 Hz");
     let rel = kick.bpm_relation.as_ref().expect("relation");
     assert_eq!(rel.label, "quarter notes (the beat)");
@@ -299,6 +313,11 @@ fn short_regions_and_bad_input_are_errors() {
     assert!(analyze_region(&buf, Region::new(f64::NAN, 5.0), src.clone(), &params, &|_| {}).is_err());
     assert!(analyze_buffer(&AudioBuffer::from_mono(sr, vec![]), src.clone(), &params).is_err());
     assert!(analyze_buffer(&AudioBuffer::from_mono(0, noise(sr, 3.0, 1)), src.clone(), &params).is_err());
+    // A source rate below MIN_SOURCE_SAMPLE_RATE is not audio (and would be
+    // upsampled 20×+ before anything else happens).
+    let slow = analyze_buffer(&AudioBuffer::from_mono(MIN_SOURCE_SAMPLE_RATE - 1, vec![0.1; 3 * MIN_SOURCE_SAMPLE_RATE as usize]), src.clone(), &params).unwrap_err();
+    assert!(matches!(slow, rb_core::RbError::InvalidParameter(_)), "{slow}");
+    assert!(analyze_buffer(&AudioBuffer::from_mono(MIN_SOURCE_SAMPLE_RATE, vec![0.1; 3 * MIN_SOURCE_SAMPLE_RATE as usize]), src.clone(), &params).is_ok());
     assert!(analyze_buffer(&buf, src.clone(), &AnalysisParams { hop: 0, ..Default::default() }).is_err());
     // Exactly 2 s is accepted, clamped regions report their clamped bounds and
     // progress reaches 1.
@@ -317,12 +336,24 @@ fn short_regions_and_bad_input_are_errors() {
 
 #[test]
 fn analysing_32_seconds_is_fast() {
+    // 32 s mono at the analysis rate, then 32 s of 44.1 kHz stereo (the
+    // realistic case: mono conversion and resampling included). < 2 s in the
+    // dev profile, < 0.5 s in release.
+    let limit = if cfg!(debug_assertions) { 2.0 } else { 0.5 };
     let buf = beat_signal(22_050, 32.0, 120.0, &[0, 4, 8, 12], 2, 2_000.0);
     let t0 = Instant::now();
     let result = analyse(&buf);
     let elapsed = t0.elapsed();
     assert!(!result.insufficient_rhythm);
-    assert!(elapsed.as_secs_f64() < 2.0, "took {elapsed:?}");
+    eprintln!("32 s at 22.05 kHz mono: {elapsed:?}");
+    assert!(elapsed.as_secs_f64() < limit, "took {elapsed:?}");
+    let stereo = beat_signal(44_100, 32.0, 120.0, &[0, 4, 8, 12], 2, 2_000.0).to_stereo();
+    let t0 = Instant::now();
+    let result = analyse(&stereo);
+    let elapsed = t0.elapsed();
+    assert!(!result.insufficient_rhythm);
+    eprintln!("32 s at 44.1 kHz stereo: {elapsed:?}");
+    assert!(elapsed.as_secs_f64() < limit, "took {elapsed:?}");
 }
 
 // stereo / mono handling ------------------------------------------------------
@@ -420,10 +451,10 @@ fn region_times_are_relative_to_the_region_start() {
         for band in ["kick", "synth"] {
             let c = component_near(&r, band, 3.0, 0.01).unwrap_or_else(|| panic!("{start}: {band}: {:?}", r.components));
             let err = grid_error(c.phase_seconds, expected, period);
-            assert!(err.abs() < 0.012, "{start} {band}: phase {} expected {expected} ({err:+.4})", c.phase_seconds);
+            assert!(err.abs() < 0.006, "{start} {band}: phase {} expected {expected} ({err:+.4})", c.phase_seconds);
             assert!(c.phase_seconds >= 0.0 && c.phase_seconds < period);
             assert_eq!(c.onsets.len(), 72, "{start} {band}");
-            assert!(c.onsets.iter().all(|&o| o >= 0.0 && o < end - start && grid_error(o, expected, period).abs() < 0.02), "{:?}", c.onsets);
+            assert!(c.onsets.iter().all(|&o| o >= 0.0 && o < end - start && grid_error(o, expected, period).abs() < 0.008), "{:?}", c.onsets);
             assert!(c.time_range.start == 0.0 && (c.time_range.end - (end - start)).abs() < 0.05, "{:?}", c.time_range);
         }
         // Same input, same output.
@@ -447,7 +478,7 @@ fn rates_from_half_a_hertz_upwards_are_found_within_one_percent() {
             if rate <= 10.0 {
                 // Above ~10 Hz the 93 ms STFT window smears the pulse and the phase is only approximate.
                 let err = grid_error(c.phase_seconds, 0.137, 1.0 / rate);
-                assert!(err.abs() < 0.015, "{band} {rate} Hz: phase error {err:+.4}");
+                assert!(err.abs() < 0.006, "{band} {rate} Hz: phase error {err:+.4}");
             }
         }
     }
@@ -482,7 +513,7 @@ fn two_pulses_in_one_band_are_both_fundamentals() {
     let three = component_near(&result, "synth", 3.0, 0.01).unwrap_or_else(|| panic!("{:?}", result.components));
     assert!(two.harmonic_of.is_none() && three.harmonic_of.is_none());
     assert!(two.confidence >= 0.5 && three.confidence >= 0.5);
-    assert!(grid_error(two.phase_seconds, 0.05, 0.5).abs() < 0.015 && grid_error(three.phase_seconds, 0.11, 1.0 / 3.0).abs() < 0.015);
+    assert!(grid_error(two.phase_seconds, 0.05, 0.5).abs() < 0.006 && grid_error(three.phase_seconds, 0.11, 1.0 / 3.0).abs() < 0.006);
 }
 
 #[test]
@@ -510,17 +541,24 @@ fn broken_input_never_panics_or_produces_nan() {
     assert_finite(&many);
     // Extreme but valid parameters.
     for p in [
-        AnalysisParams { hop: 2048, ..Default::default() },
+        AnalysisParams { hop: 2048, max_hz: 5.0, ..Default::default() },
+        AnalysisParams { hop: 2048, min_hz: 0.1, max_hz: 5.0, window_seconds: 1.0, window_overlap: 0.95, ..Default::default() },
         AnalysisParams { fft_size: 1001, hop: 333, ..Default::default() },
+        AnalysisParams { fft_size: 16, hop: 1, ..Default::default() },
         AnalysisParams { window_seconds: 1e12, ..Default::default() },
         AnalysisParams { min_hz: 30.0, max_hz: 40.0, ..Default::default() },
-        AnalysisParams { min_hz: 100.0, max_hz: 200.0, ..Default::default() },
-        AnalysisParams { max_hz: 1e12, ..Default::default() },
+        AnalysisParams { min_hz: 100.0, max_hz: 200.0, hop: 50, ..Default::default() },
+        AnalysisParams { max_hz: 43.0, ..Default::default() },
         AnalysisParams { bands: vec![rb_core::Band::new("x", "X", 20_000.0, 30_000.0)], ..Default::default() },
-        AnalysisParams { sample_rate: 1000, ..Default::default() },
+        AnalysisParams { sample_rate: 1000, hop: 16, ..Default::default() },
+        AnalysisParams { sample_rate: 384_000, fft_size: 65_536, hop: 8_192, ..Default::default() },
     ] {
         assert_finite(&analyze_buffer(&beat, src.clone(), &p).unwrap_or_else(|e| panic!("{p:?}: {e}")));
     }
+    // An envelope rate below 2·max_hz would alias the harmonics of every
+    // pulse train into confident, spurious lines, so it is rejected.
+    assert!(analyze_buffer(&beat, src.clone(), &AnalysisParams { hop: 2048, ..Default::default() }).is_err());
+    assert!(analyze_buffer(&beat, src.clone(), &AnalysisParams { max_hz: 1e12, ..Default::default() }).is_err());
 }
 
 #[test]

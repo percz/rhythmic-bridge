@@ -2,6 +2,7 @@
 
 use crate::stft::Spectrogram;
 use rb_core::{scale_intervals, ChromaSummary};
+use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 
 /// Krumhansl–Kessler major key profile (tonic first).
@@ -21,7 +22,8 @@ pub const CHROMA_OVERTONES: [f64; 4] = [3.0, 5.0, 6.0, 7.0];
 pub const CHROMA_OVERTONE_TOLERANCE: f64 = 0.02;
 
 /// An estimated key.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
 pub struct KeyEstimate {
     /// Tonic pitch class, 0 = C.
     pub tonic: usize,
@@ -125,6 +127,46 @@ pub fn estimate_key(chroma: &[f32]) -> Option<KeyEstimate> {
     Some(KeyEstimate { tonic, major, confidence })
 }
 
+/// Adds one frame's spectral peaks between bins `first..=last` to the
+/// pitch-class sums `acc` (see [`chroma`] for the method). `peaks` is scratch
+/// space.
+fn add_frame_chroma(frame: &[f32], bin_hz: f64, first: usize, last: usize, max_hz: f64, peaks: &mut Vec<(f64, f64)>, acc: &mut [f64; 12]) {
+    peaks.clear();
+    for k in first..=last {
+        let (a, b, c) = (frame[k - 1], frame[k], frame[k + 1]);
+        if !(a.is_finite() && b.is_finite() && c.is_finite()) || b <= 0.0 || b <= a || b < c {
+            continue;
+        }
+        // Log-parabolic interpolation of the peak position.
+        let floor = b as f64 * 1e-6;
+        let (la, lb, lc) = ((a as f64).max(floor).ln(), (b as f64).ln(), (c as f64).max(floor).ln());
+        let curvature = la - 2.0 * lb + lc;
+        let offset = if curvature < -1e-12 { (0.5 * (la - lc) / curvature).clamp(-0.5, 0.5) } else { 0.0 };
+        let f = (k as f64 + offset) * bin_hz;
+        if f >= CHROMA_MIN_HZ && f <= max_hz {
+            peaks.push((f, b as f64));
+        }
+    }
+    // Peaks are in ascending frequency. A peak that sits on the 3rd,
+    // 5th, 6th or 7th harmonic of a peak that is at least as strong is
+    // an overtone, not a note: it would add the fifth, the major third
+    // or the minor seventh of every harmonically rich note.
+    for (i, &(f, m)) in peaks.iter().enumerate() {
+        let overtone = CHROMA_OVERTONES.iter().any(|&h| {
+            let lo = f / (h * (1.0 + CHROMA_OVERTONE_TOLERANCE));
+            let hi = f / (h * (1.0 - CHROMA_OVERTONE_TOLERANCE));
+            let from = peaks[..i].partition_point(|&(f0, _)| f0 < lo);
+            peaks[from..i].iter().take_while(|&&(f0, _)| f0 <= hi).any(|&(_, m0)| m0 >= m)
+        });
+        if overtone {
+            continue;
+        }
+        if let Some(pc) = pitch_class_of_hz(f) {
+            acc[pc] += m;
+        }
+    }
+}
+
 /// Chroma summary of a spectrogram: 12 pitch classes from the spectral peaks
 /// between 55 Hz and 4 kHz. In every frame each local maximum is located by
 /// parabolic interpolation of the log magnitudes (far finer than the bin
@@ -145,40 +187,7 @@ pub fn chroma(spec: &Spectrogram, sample_rate: u32) -> ChromaSummary {
             if frame.len() < bins {
                 continue;
             }
-            peaks.clear();
-            for k in first..=last {
-                let (a, b, c) = (frame[k - 1], frame[k], frame[k + 1]);
-                if !(a.is_finite() && b.is_finite() && c.is_finite()) || b <= 0.0 || b <= a || b < c {
-                    continue;
-                }
-                // Log-parabolic interpolation of the peak position.
-                let floor = b as f64 * 1e-6;
-                let (la, lb, lc) = ((a as f64).max(floor).ln(), (b as f64).ln(), (c as f64).max(floor).ln());
-                let curvature = la - 2.0 * lb + lc;
-                let offset = if curvature < -1e-12 { (0.5 * (la - lc) / curvature).clamp(-0.5, 0.5) } else { 0.0 };
-                let f = (k as f64 + offset) * spec.bin_hz;
-                if f >= CHROMA_MIN_HZ && f <= max_hz {
-                    peaks.push((f, b as f64));
-                }
-            }
-            // Peaks are in ascending frequency. A peak that sits on the 3rd,
-            // 5th, 6th or 7th harmonic of a peak that is at least as strong is
-            // an overtone, not a note: it would add the fifth, the major third
-            // or the minor seventh of every harmonically rich note.
-            for (i, &(f, m)) in peaks.iter().enumerate() {
-                let overtone = CHROMA_OVERTONES.iter().any(|&h| {
-                    let lo = f / (h * (1.0 + CHROMA_OVERTONE_TOLERANCE));
-                    let hi = f / (h * (1.0 - CHROMA_OVERTONE_TOLERANCE));
-                    let from = peaks[..i].partition_point(|&(f0, _)| f0 < lo);
-                    peaks[from..i].iter().take_while(|&&(f0, _)| f0 <= hi).any(|&(_, m0)| m0 >= m)
-                });
-                if overtone {
-                    continue;
-                }
-                if let Some(pc) = pitch_class_of_hz(f) {
-                    acc[pc] += m;
-                }
-            }
+            add_frame_chroma(frame, spec.bin_hz, first, last, max_hz, &mut peaks, &mut acc);
         }
     }
     let total: f64 = acc.iter().sum();
@@ -190,7 +199,72 @@ pub fn chroma(spec: &Spectrogram, sample_rate: u32) -> ChromaSummary {
         key_confidence: key.map_or(0.0, |k| k.confidence),
         suggested_notes: key.map(|k| k.suggested_notes()).unwrap_or_default(),
         suggested_scale: key.map(|k| k.scale_name().to_string()),
+        pattern: None,
     }
+}
+
+/// Steps per beat of a note pattern (eighth notes: the analysis window is
+/// about as long as a sixteenth, so finer steps would smear into each other).
+pub const PATTERN_STEPS_PER_BEAT: u32 = 2;
+/// Beats per bar assumed when folding a note pattern.
+pub const PATTERN_BAR_BEATS: u32 = 4;
+/// A step's strongest pitch class must hold at least this share of the
+/// step's pitch energy to count as its note.
+pub const PATTERN_MIN_SHARE: f64 = 0.3;
+/// Steps quieter than this fraction of the loudest step have no note.
+pub const PATTERN_MIN_LEVEL: f64 = 0.05;
+
+/// The track's note pattern: the strongest pitch class at each eighth-note
+/// step of its beat grid. `spec` holds the region's own frames (frame `i` at
+/// `i / frame_rate` seconds); `beat_phase_seconds` is the time of a beat.
+/// The pattern is folded over 4, 2 or 1 bars: the longest that repeats at
+/// least twice inside the region, so every step is measured more than once.
+/// Each step's chroma is summed over all its repetitions; the step's note is
+/// the strongest class when it holds at least [`PATTERN_MIN_SHARE`] of the
+/// energy and the step is not near-silent. `None` without a usable tempo,
+/// for a region shorter than two bars, or when no step has a note.
+pub fn note_pattern(spec: &Spectrogram, sample_rate: u32, bpm: f64, beat_phase_seconds: f64) -> Option<rb_core::NotePattern> {
+    let bins = spec.num_bins();
+    if !(crate::positive(bpm) && crate::positive(spec.frame_rate) && crate::positive(spec.bin_hz)) || bins < 3 || !beat_phase_seconds.is_finite() {
+        return None;
+    }
+    let step = 60.0 / bpm / PATTERN_STEPS_PER_BEAT as f64;
+    let bar_steps = (PATTERN_STEPS_PER_BEAT * PATTERN_BAR_BEATS) as usize;
+    let region = spec.num_frames() as f64 / spec.frame_rate;
+    let bars = [4usize, 2, 1].into_iter().find(|b| region >= 2.0 * (*b * bar_steps) as f64 * step)?;
+    let len = bars * bar_steps;
+    let nyquist = if sample_rate > 0 { sample_rate as f64 / 2.0 } else { bins as f64 * spec.bin_hz };
+    let max_hz = CHROMA_MAX_HZ.min(nyquist);
+    let first = ((CHROMA_MIN_HZ / spec.bin_hz).floor() as usize).max(1);
+    let last = ((max_hz / spec.bin_hz).ceil() as usize).min(bins - 2);
+    let mut acc = vec![[0f64; 12]; len];
+    let mut peaks: Vec<(f64, f64)> = Vec::new();
+    for (i, frame) in spec.frames.iter().enumerate() {
+        if frame.len() < bins {
+            continue;
+        }
+        let t = i as f64 / spec.frame_rate;
+        let s = ((t - beat_phase_seconds) / step + 1e-6).floor() as i64;
+        add_frame_chroma(frame, spec.bin_hz, first, last, max_hz, &mut peaks, &mut acc[s.rem_euclid(len as i64) as usize]);
+    }
+    let totals: Vec<f64> = acc.iter().map(|a| a.iter().sum()).collect();
+    let loudest = totals.iter().cloned().fold(0.0, f64::max);
+    if loudest <= 0.0 {
+        return None;
+    }
+    let mut steps = Vec::with_capacity(len);
+    let mut confidence = Vec::with_capacity(len);
+    for (a, &total) in acc.iter().zip(&totals) {
+        // Strongest class; equal sums keep the lower pitch class (deterministic).
+        let (pc, top) = a.iter().copied().enumerate().fold((0usize, 0.0f64), |best, (p, v)| if v > best.1 { (p, v) } else { best });
+        let share = if total > 0.0 { top / total } else { 0.0 };
+        confidence.push(share as f32);
+        steps.push((total >= PATTERN_MIN_LEVEL * loudest && share >= PATTERN_MIN_SHARE).then_some(pc as u8));
+    }
+    if steps.iter().all(Option::is_none) {
+        return None;
+    }
+    Some(rb_core::NotePattern { steps, confidence, steps_per_beat: PATTERN_STEPS_PER_BEAT, step_seconds: step, origin_seconds: beat_phase_seconds })
 }
 
 #[cfg(test)]
@@ -227,6 +301,38 @@ mod tests {
 
     fn midi_hz(note: f64) -> f64 {
         440.0 * 2f64.powf((note - 69.0) / 12.0)
+    }
+
+    #[test]
+    fn note_pattern_follows_a_repeating_line() {
+        // 120 BPM, one note per beat: A C E G, repeated for 16 s (8 bars).
+        let sr = 22_050u32;
+        let line = [57.0, 60.0, 64.0, 67.0];
+        let mono: Vec<f32> = (0..sr as usize * 17)
+            .map(|i| {
+                let t = i as f64 / sr as f64;
+                let beat = (t / 0.5).floor() as usize;
+                let env = (-(t - beat as f64 * 0.5) * 4.0).exp();
+                ((2.0 * std::f64::consts::PI * midi_hz(line[beat % 4]) * t).sin() * env * 0.5) as f32
+            })
+            .collect();
+        let spec = stft(&mono, sr, 2048, 256);
+        let p = note_pattern(&spec, sr, 120.0, 0.0).unwrap();
+        // 4 bars of eighth notes; both eighths of a beat carry the beat's note.
+        assert_eq!((p.steps.len(), p.steps_per_beat), (32, 2));
+        assert!((p.step_seconds - 0.25).abs() < 1e-12);
+        let want = [9u8, 0, 4, 7];
+        for (i, s) in p.steps.iter().enumerate() {
+            assert_eq!(*s, Some(want[(i / 2) % 4]), "step {i}: {:?}", p.steps);
+        }
+        // Any time maps onto the pattern, before the region and after it.
+        assert_eq!(p.pitch_class_at(0.6), Some(0));
+        assert_eq!(p.pitch_class_at(100.6), Some(0));
+        assert_eq!(p.pitch_class_at(-0.4), Some(7));
+        // No tempo, a short region or silence: no pattern.
+        assert!(note_pattern(&spec, sr, 0.0, 0.0).is_none());
+        assert!(note_pattern(&stft(&mono[..sr as usize * 3], sr, 2048, 256), sr, 120.0, 0.0).is_none());
+        assert!(note_pattern(&stft(&vec![0.0; sr as usize * 16], sr, 2048, 256), sr, 120.0, 0.0).is_none());
     }
 
     /// One note after the other, each 0.4 s with a decaying envelope and

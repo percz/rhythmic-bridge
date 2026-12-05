@@ -66,8 +66,11 @@ pub fn polymetric(pulses: u32, steps: u32, beats: f64) -> RbResult<Pattern> {
 /// A named Euclidean preset.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct EuclidPreset {
+    /// Display name, e.g. `E(3,8)`.
     pub name: String,
+    /// Pulses K.
     pub pulses: u32,
+    /// Steps N.
     pub steps: u32,
 }
 

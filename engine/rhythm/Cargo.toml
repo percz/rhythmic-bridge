@@ -7,4 +7,3 @@ license.workspace = true
 [dependencies]
 rb-core.workspace = true
 serde.workspace = true
-thiserror.workspace = true

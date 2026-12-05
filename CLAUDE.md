@@ -40,6 +40,8 @@ original tracks are never modified, stretched or resampled for tempo.
     composing a `TransitionPlan` (events for both voices + morph table).
   - `export/` (`rb-export`): MIDI (midly), WAV stems (hound), JSON manifest,
     Strudel code + one-shot samples.
+  - `midi/` (`rb-midi`): live MIDI out (midir / CoreMIDI) of the eight LED
+    lanes (`rb-transition::leds`), locked to the player's transport clock.
   - `ffi/` (`rb-ffi`): C ABI cdylib with JSON commands, used by Flutter.
   - `cli/` (`rb-cli`): standalone command-line driver for everything.
 - `app/` — Flutter macOS desktop app (`cd app && flutter run -d macos`).

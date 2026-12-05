@@ -55,6 +55,10 @@ pub const INCOMING_MIDI: &str = "Reference_Incoming.mid";
 pub const PRIMARY_MIDI: &str = "Bridge_01_Primary.mid";
 /// File name of the secondary voice MIDI file.
 pub const SECONDARY_MIDI: &str = "Bridge_02_Counter.mid";
+/// Single bridge: the fill voice's stem (written when the fill plays).
+pub const FILL_STEM: &str = "Bridge_02_Fill.wav";
+/// Single bridge: the fill voice's MIDI file (written when the fill plays).
+pub const FILL_MIDI: &str = "Bridge_02_Fill.mid";
 /// File name of the combined MIDI file.
 pub const COMBINED_MIDI: &str = "Bridge_Combined.mid";
 /// File name of the audition mix.
@@ -174,7 +178,8 @@ fn klang_readme(plan: &TransitionPlan) -> String {
         "# Klang Studio bridge\n\n`Bridge_Sequence.k` is a self-playing Klang Studio effect (https://nash.audio/klang) with this \
          bridge baked in. Put **Effect Studio** on an empty audio track (or on Track A: the input passes through), \
          open the file, and automate its **Run** toggle to switch on at the transition point: the bridge then plays \
-         in absolute time, independent of the Live Set tempo. Gain, Pitch, Decay and Counter Gain stay live.\n\n\
+         in absolute time, independent of the Live Set tempo. Gain, Pitch, Decay, Counter Gain and Spacing (a live \
+         scale of the gaps between events: 1 = as generated) stay live.\n\n\
          The MIDI files work with the `BridgePrimary.k` / `BridgeCounter.k` synths in `integrations/klang/` too.\n\n\
          ## MicroNudge suggestions\n\n",
     );
@@ -241,7 +246,12 @@ pub fn export_bundle(
             bridge.sample_rate, cfg.sample_rate
         )));
     }
-    for (name, buf) in [("primary", &bridge.primary), ("secondary", &bridge.secondary), ("combined", &bridge.combined)] {
+    let single = plan.single.is_some();
+    let mut layers = vec![("primary", &bridge.primary), ("secondary", &bridge.secondary), ("combined", &bridge.combined)];
+    if single {
+        layers.extend([("outgoing", &bridge.outgoing), ("incoming", &bridge.incoming)]);
+    }
+    for (name, buf) in layers.iter().copied() {
         if buf.sample_rate != bridge.sample_rate {
             return Err(RbError::Export(format!("{name} stem sample rate {} differs from the bridge's {}", buf.sample_rate, bridge.sample_rate)));
         }
@@ -258,7 +268,7 @@ pub fn export_bundle(
     }
     // A voice that enters during the pre-roll would be cut by a transition-start
     // origin, so the export then starts at the audition start instead.
-    let refs = plan.single.is_some().then_some([&plan.source_a, &plan.source_b]);
+    let refs = single.then_some([&plan.source_a, &plan.source_b]);
     let earliest = [plan.primary(), plan.secondary()]
         .into_iter()
         .flatten()
@@ -270,9 +280,16 @@ pub fn export_bundle(
     let mut origin_note = None;
     if cfg.origin == rb_core::ExportOrigin::TransitionStart && earliest < plan.transition_start - 1e-9 {
         adjusted.origin = rb_core::ExportOrigin::AuditionStart;
+        // User tempo points are seconds from the origin: keep them on the
+        // same timeline seconds when the origin moves.
+        if let MidiTimingMode::TempoMap { points: Some(points) } = &mut adjusted.midi_mode {
+            for p in points.iter_mut() {
+                p.time += plan.transition_start;
+            }
+        }
         // The single bridge's references always start with the arrangement,
         // so that is its normal origin, not a warning.
-        origin_note = plan.single.is_none().then(|| format!(
+        origin_note = (!single).then(|| format!(
             "a generated layer starts {:.3} s before the transition, so every file starts at the audition start instead; see place_at_track_a_seconds in the manifest",
             plan.transition_start - earliest
         ));
@@ -298,7 +315,6 @@ pub fn export_bundle(
                 tick_ms / 2.0
             ));
         }
-        let single = plan.single.is_some();
         if single {
             for (events, vcfg, relative, id) in [
                 (&plan.source_a, &plan.config.single.outgoing, OUTGOING_MIDI, VoiceId::SourceA),
@@ -308,7 +324,12 @@ pub fn export_bundle(
                 midi_files.push((relative, "midi", Some(id), midi_bytes(events, vcfg, &opts)?));
             }
         }
-        let voice_midis: &[(VoiceId, &str)] = if single { &[(VoiceId::Primary, PRIMARY_MIDI)] } else { &[(VoiceId::Primary, PRIMARY_MIDI), (VoiceId::Secondary, SECONDARY_MIDI)] };
+        let has_fill = single && plan.secondary().is_some_and(|v| !v.events.is_empty());
+        let voice_midis: &[(VoiceId, &str)] = match (single, has_fill) {
+            (true, false) => &[(VoiceId::Primary, PRIMARY_MIDI)],
+            (true, true) => &[(VoiceId::Primary, PRIMARY_MIDI), (VoiceId::Secondary, FILL_MIDI)],
+            _ => &[(VoiceId::Primary, PRIMARY_MIDI), (VoiceId::Secondary, SECONDARY_MIDI)],
+        };
         for &(id, relative) in voice_midis {
             match (plan.voice(id), plan.config.voice(id)) {
                 (Some(events), Some(vcfg)) => {
@@ -334,7 +355,7 @@ pub fn export_bundle(
 
     let rate = f64::from(cfg.sample_rate);
     let start_frame = (origin.max(0.0) * rate).round() as usize;
-    let bridge_frames = bridge.primary.frames().max(bridge.secondary.frames()).max(bridge.combined.frames());
+    let bridge_frames = layers.iter().map(|(_, b)| b.frames()).max().unwrap_or(0);
     let from_plan = ((plan.total_duration - origin).max(0.0) * rate).round() as usize;
     let frames = bridge_frames.saturating_sub(start_frame).max(from_plan);
     if frames as f64 / rate > MAX_STEM_SECONDS {
@@ -358,7 +379,6 @@ pub fn export_bundle(
     let primary = trim(&bridge.primary, start_frame, frames);
     let secondary = trim(&bridge.secondary, start_frame, frames);
     let combined = trim(&bridge.combined, start_frame, frames);
-    let single = plan.single.is_some();
     let outgoing = if single { trim(&bridge.outgoing, start_frame, frames) } else { AudioBuffer::new(cfg.sample_rate, 2) };
     let incoming = if single { trim(&bridge.incoming, start_frame, frames) } else { AudioBuffer::new(cfg.sample_rate, 2) };
     let at = |b: &AudioBuffer, i: usize| b.data.get(i).copied().unwrap_or(0.0);
@@ -369,12 +389,12 @@ pub fn export_bundle(
         w.warnings.push(format!("the combined stem is not the plain sum of the voice stems (max difference {max_diff:.4})"));
     }
     let stems: Vec<(&str, Option<VoiceId>, &AudioBuffer)> = if single {
-        vec![
-            (PRIMARY_STEM, Some(VoiceId::Primary), &primary),
-            (OUTGOING_STEM, Some(VoiceId::SourceA), &outgoing),
-            (INCOMING_STEM, Some(VoiceId::SourceB), &incoming),
-            (GENERATED_LAYER, None, &combined),
-        ]
+        let mut v = vec![(PRIMARY_STEM, Some(VoiceId::Primary), &primary)];
+        if plan.secondary().is_some_and(|v| !v.events.is_empty()) {
+            v.push((FILL_STEM, Some(VoiceId::Secondary), &secondary));
+        }
+        v.extend([(OUTGOING_STEM, Some(VoiceId::SourceA), &outgoing), (INCOMING_STEM, Some(VoiceId::SourceB), &incoming), (GENERATED_LAYER, None, &combined)]);
+        v
     } else {
         vec![(PRIMARY_STEM, Some(VoiceId::Primary), &primary), (SECONDARY_STEM, Some(VoiceId::Secondary), &secondary), (COMBINED_STEM, None, &combined)]
     };
@@ -449,8 +469,28 @@ pub fn export_bundle(
     }
 
     // Files of an earlier export into the same folder that this export did not
-    // write would otherwise pass for part of it.
-    for stale in [AUDITION_MIX, PRIMARY_MIDI, SECONDARY_MIDI, COMBINED_MIDI] {
+    // write (the other layout's stems, MIDI files switched off, the audition
+    // mix, the live-coding scripts) would otherwise pass for part of it.
+    let strudel_synth = format!("{STRUDEL_DIR}/{STRUDEL_SYNTH}");
+    let strudel_samples = format!("{STRUDEL_DIR}/{STRUDEL_SAMPLES}");
+    for stale in [
+        AUDITION_MIX,
+        SECONDARY_STEM,
+        COMBINED_STEM,
+        OUTGOING_STEM,
+        INCOMING_STEM,
+        GENERATED_LAYER,
+        OUTGOING_MIDI,
+        INCOMING_MIDI,
+        PRIMARY_MIDI,
+        SECONDARY_MIDI,
+        FILL_STEM,
+        FILL_MIDI,
+        COMBINED_MIDI,
+        strudel_synth.as_str(),
+        strudel_samples.as_str(),
+        crate::klang::KLANG_FILE,
+    ] {
         if !w.files.iter().any(|f| f.path == stale) && w.path(stale).exists() {
             let what = if stale == AUDITION_MIX { " (it contains source-track audio)" } else { "" };
             w.warnings.push(format!(
@@ -557,7 +597,7 @@ mod tests {
         let manifest: BridgeManifest = read_json(&dir.join("bridge_manifest.json")).unwrap();
         assert_json_close(&manifest, &report.manifest);
         assert_eq!(manifest.files.len(), 16);
-        assert_eq!(manifest.place_at_track_a_seconds, 84.0);
+        assert_eq!(manifest.place_at_track_a_seconds, plan.config.timeline.a_transition_time(Some(100.0)));
         assert!(manifest.files.iter().any(|f| f.kind == "midi" && f.voice.as_deref() == Some("primary")));
         assert!(manifest.files.iter().any(|f| f.kind == "sample" && f.path == "strudel/samples/counter.wav"));
         assert!(report.midi_mode_explanation.contains("fixed_host_tempo"));

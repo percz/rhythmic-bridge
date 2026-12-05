@@ -43,6 +43,22 @@ enum Cmd {
         /// Single bridge: disable dynamic gating of the reference layers.
         #[arg(long)]
         no_gating: bool,
+        /// Single bridge: notes per cycle. "reference" (Track B's reference rate, default),
+        /// "between" (between the two tracks' beat rates) or a number of notes per minute.
+        #[arg(long, default_value = "reference")]
+        density: String,
+        /// Single bridge: fill steps, "complement" (default), "every_step" or "every_other".
+        #[arg(long, default_value = "complement")]
+        fill: String,
+        /// Single bridge: no hi-hat fill voice.
+        #[arg(long)]
+        no_fill: bool,
+        /// Single bridge: play Track A's strongest notes, then Track B's (needs --mode auto for a pitch analysis).
+        #[arg(long)]
+        follow_notes: bool,
+        /// Single bridge: move every note onto the nearest pulse of Track A or Track B.
+        #[arg(long)]
+        pick_tracks: bool,
         #[arg(long, default_value = "out/demo")]
         out: PathBuf,
         /// Also write every audition mix to export/mixes/.
@@ -123,7 +139,7 @@ enum Cmd {
 fn main() {
     let cli = Cli::parse();
     let result = match cli.cmd {
-        Cmd::Demo { bpm_a, bpm_b, seconds, mode, candidate, algorithm, grid_offset, no_gating, out, all_mixes, json_fixtures } => {
+        Cmd::Demo { bpm_a, bpm_b, seconds, mode, candidate, algorithm, grid_offset, no_gating, density, fill, no_fill, follow_notes, pick_tracks, out, all_mixes, json_fixtures } => {
             let mut cfg = match algorithm.as_str() {
                 "single" => TransitionConfig::single_bridge_demo(bpm_a, bpm_b),
                 "morph" => TransitionConfig::demo(bpm_a, bpm_b),
@@ -137,6 +153,34 @@ fn main() {
             }
             if no_gating {
                 cfg.single.gating.enabled = false;
+            }
+            match density.as_str() {
+                "reference" => cfg.single.density = rb_core::BridgeDensity::Reference,
+                "between" => cfg.single.density = rb_core::BridgeDensity::Between,
+                other => match other.parse::<f64>() {
+                    Ok(bpm) if bpm > 0.0 => {
+                        cfg.single.density = rb_core::BridgeDensity::Target;
+                        cfg.single.density_bpm = bpm;
+                    }
+                    _ => {
+                        eprintln!("error: --density must be reference, between or notes per minute, got {other}");
+                        std::process::exit(1);
+                    }
+                },
+            }
+            cfg.single.fill_mode = match fill.as_str() {
+                "complement" => rb_core::FillMode::Complement,
+                "every_step" => rb_core::FillMode::EveryStep,
+                "every_other" => rb_core::FillMode::EveryOther,
+                other => {
+                    eprintln!("error: --fill must be complement, every_step or every_other, got {other}");
+                    std::process::exit(1);
+                }
+            };
+            cfg.single.follow_tracks = follow_notes;
+            cfg.single.pick_from_tracks = pick_tracks;
+            if no_fill && algorithm == "single" {
+                cfg.secondary.enabled = false;
             }
             demo(cfg, seconds, &mode, candidate, &out, all_mixes, json_fixtures.as_deref())
         }
@@ -200,8 +244,8 @@ fn demo(mut cfg: TransitionConfig, seconds: f64, mode: &str, candidate: usize, o
         (known_demo_analyses(bpm_a, bpm_b, la).0, known_demo_analyses(bpm_a, bpm_b, lb).1)
     } else {
         // Real analysis of the generated audio; the known parameters are not used.
-        let a = analyse(&ta, cfg.timeline.analysis_region_a(Some(la)), TrackId::A)?;
-        let b = analyse(&tb, cfg.timeline.analysis_region_b(Some(lb)), TrackId::B)?;
+        let a = analyse(&ta, cfg.timeline.analysis_region_a(Some(la), cfg.bpm_a), TrackId::A)?;
+        let b = analyse(&tb, cfg.timeline.analysis_region_b(Some(lb), cfg.bpm_b), TrackId::B)?;
         if let Some(x) = a.bpm_value() {
             cfg.bpm_a = x;
         }
@@ -298,8 +342,8 @@ fn bridge(
         cfg.timeline.b_start_time = s;
     }
     let (la, lb) = (ta.duration_seconds(), tb.duration_seconds());
-    let a = analyse(&ta, cfg.timeline.analysis_region_a(Some(la)), TrackId::A)?;
-    let b = analyse(&tb, cfg.timeline.analysis_region_b(Some(lb)), TrackId::B)?;
+    let a = analyse(&ta, cfg.timeline.analysis_region_a(Some(la), cfg.bpm_a), TrackId::A)?;
+    let b = analyse(&tb, cfg.timeline.analysis_region_b(Some(lb), cfg.bpm_b), TrackId::B)?;
     cfg.bpm_a = bpm_a.or(a.bpm_value()).unwrap_or(cfg.bpm_a);
     cfg.bpm_b = bpm_b.or(b.bpm_value()).unwrap_or(cfg.bpm_b);
     println!("BPM A: estimate {:?}, using {:.2}; BPM B: estimate {:?}, using {:.2}", a.bpm_value(), cfg.bpm_a, b.bpm_value(), cfg.bpm_b);

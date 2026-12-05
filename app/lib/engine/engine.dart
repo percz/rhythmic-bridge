@@ -39,6 +39,12 @@ class EngineController extends ChangeNotifier {
   Map<String, dynamic> config = {};
   TransitionPlan? plan;
   Map<String, dynamic> planSummary = {};
+
+  /// The eight LED / MIDI lanes of the plan (empty without a plan).
+  List<LedLane> lanes = const [];
+
+  /// MIDI output state from the engine: ports, virtual_port, port, channel, notes.
+  Map<String, dynamic> midi = const {};
   AnalysisResult? analysisA;
   AnalysisResult? analysisB;
   TrackInfo trackA = TrackInfo.none;
@@ -235,11 +241,41 @@ class EngineController extends ChangeNotifier {
       plan = p is Map<String, dynamic> && p.isNotEmpty ? TransitionPlan.fromJson(p) : null;
       final s = await _call({'cmd': 'plan_summary'});
       planSummary = s is Map<String, dynamic> ? s : {};
+      final l = await _call({'cmd': 'lanes'}, background: true);
+      lanes = l is List ? [for (final x in l) LedLane.fromJson((x as Map).cast<String, dynamic>())] : const [];
     } on EngineException {
       plan = null;
       planSummary = {};
+      lanes = const [];
     }
     notifyListeners();
+  }
+
+  // ---------------------------------------------------------------------
+  // MIDI out
+  // ---------------------------------------------------------------------
+
+  /// Re-reads the MIDI ports and the output state.
+  Future<void> refreshMidi() async {
+    try {
+      final m = await _call({'cmd': 'midi_status'}, background: true);
+      midi = m is Map<String, dynamic> ? m : const {};
+    } on EngineException catch (x) {
+      _logLine('MIDI: $x');
+    }
+    notifyListeners();
+  }
+
+  /// Opens (`port` = a name) or closes (`port` = null) the MIDI output and
+  /// sets the channel and lane notes. Only the keys given are changed.
+  Future<void> setMidi(Map<String, dynamic> change) async {
+    final m = await _run({'cmd': 'set_midi', ...change}, 'MIDI out');
+    if (m is Map<String, dynamic>) {
+      midi = m;
+      notifyListeners();
+    } else {
+      await refreshMidi();
+    }
   }
 
   Future<void> refreshCandidates() async {
@@ -324,6 +360,25 @@ class EngineController extends ChangeNotifier {
     notifyListeners();
     _patchTimer?.cancel();
     _patchTimer = Timer(const Duration(milliseconds: 60), _flushPatch);
+  }
+
+  /// Live performance: applies [patch] at once (no debounce), so the engine
+  /// recomposes, re-renders and swaps the playing mix as soon as it can.
+  Future<void> liveAction(Map<String, dynamic> patch, String note) async {
+    _logLine(note);
+    config = deepMerge(config, patch);
+    _pendingPatch = deepMerge(_pendingPatch, patch);
+    selectedCandidateId = null;
+    notifyListeners();
+    _patchTimer?.cancel();
+    await _flushPatch();
+  }
+
+  /// Shows [message] in the status bar.
+  void report(String message) {
+    lastError = message;
+    _logLine(message);
+    notifyListeners();
   }
 
   /// Convenience for a single nested value.
