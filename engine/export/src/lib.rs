@@ -26,6 +26,7 @@
 
 pub mod bundle;
 pub mod json;
+pub mod klang;
 pub mod manifest;
 pub mod midi;
 pub mod strudel;
@@ -33,6 +34,7 @@ pub mod wav;
 
 pub use bundle::{export_bundle, ExportReport};
 pub use json::{read_json, write_json};
+pub use klang::{klang_code, KlangOptions, KLANG_FILE};
 pub use manifest::{
     build_manifest, export_origin_seconds, midi_mode_explanation, midi_mode_name, origin_name, voice_key,
     BridgeManifest, CycleSummary, ManifestFile, VoiceSummary,

@@ -158,6 +158,24 @@ fn sanitize_name(name: &str, index: usize) -> String {
     }
 }
 
+fn klang_readme(plan: &TransitionPlan) -> String {
+    let mut s = String::from(
+        "# Klang Studio bridge\n\n`Bridge_Sequence.k` is a self-playing Klang Studio effect (https://nash.audio/klang) with this \
+         bridge baked in. Put **Effect Studio** on an empty audio track (or on Track A: the input passes through), \
+         open the file, and automate its **Run** toggle to switch on at the transition point: the bridge then plays \
+         in absolute time, independent of the Live Set tempo. Gain, Pitch, Decay and Counter Gain stay live.\n\n\
+         The MIDI files work with the `BridgePrimary.k` / `BridgeCounter.k` synths in `integrations/klang/` too.\n\n\
+         ## MicroNudge suggestions\n\n",
+    );
+    if plan.freq_b > 0.0 {
+        s.push_str(&format!("- Echo (ms) for a rhythmic echo at Track B's bridge period: {:.1}\n", 1000.0 / plan.freq_b));
+    }
+    for n in plan.notes.iter().filter(|n| n.starts_with("Nudge: ")) {
+        s.push_str(&format!("- {}\n", n.trim_start_matches("Nudge: ")));
+    }
+    s
+}
+
 fn strudel_readme(base_url: &str, sample_names: &[String]) -> String {
     let samples = if sample_names.is_empty() {
         "No one-shot samples were exported, so only the synth variant will play.".to_string()
@@ -371,6 +389,11 @@ pub fn export_bundle(
         }
         let readme = strudel_readme(&sample_opts.sample_base_url, &names);
         w.write_text(&format!("{STRUDEL_DIR}/README.md"), "strudel", &readme)?;
+
+        let origin = crate::manifest::export_origin_seconds(plan, cfg);
+        let k = crate::klang::klang_code(plan, origin, &crate::klang::KlangOptions::default());
+        w.write_text(crate::klang::KLANG_FILE, "klang", &k)?;
+        w.write_text("klang/README.md", "klang", &klang_readme(plan))?;
     }
 
     // Files of an earlier export into the same folder that this export did not
@@ -387,6 +410,13 @@ pub fn export_bundle(
 
     w.add(MANIFEST_JSON, "json", None);
     let mut manifest = build_manifest(plan, cfg, track_a_len, &w.files);
+    if cfg.strudel {
+        manifest.klang = Some(crate::manifest::KlangSection {
+            file: crate::klang::KLANG_FILE.to_string(),
+            recommended_echo_ms: if plan.freq_b > 0.0 { 1000.0 / plan.freq_b } else { 0.0 },
+            nudges: crate::manifest::parse_nudges(&plan.notes),
+        });
+    }
     manifest.warnings.clone_from(&w.warnings);
     write_json(&w.path(MANIFEST_JSON), &manifest)?;
 
@@ -439,11 +469,17 @@ mod tests {
             "strudel/samples/primary.wav",
             "strudel/samples/counter.wav",
             "strudel/README.md",
+            "klang/Bridge_Sequence.k",
+            "klang/README.md",
         ] {
             assert!(names.contains(&expected.to_string()), "missing {expected} in {names:?}");
             assert!(dir.join(expected).is_file(), "{expected} not on disk");
         }
-        assert_eq!(names.len(), 14);
+        assert_eq!(names.len(), 16);
+        let manifest: crate::manifest::BridgeManifest = read_json(&dir.join("bridge_manifest.json")).unwrap();
+        let klang = manifest.klang.expect("klang section");
+        assert_eq!(klang.file, "klang/Bridge_Sequence.k");
+        assert!(klang.recommended_echo_ms > 0.0);
         let primary = read_wav(&dir.join("Bridge_01_Primary.wav")).unwrap();
         let secondary = read_wav(&dir.join("Bridge_02_Counter.wav")).unwrap();
         let combined = read_wav(&dir.join("Bridge_Combined.wav")).unwrap();
@@ -468,7 +504,7 @@ mod tests {
         assert!(notes[0].on_seconds.abs() < 1e-3);
         let manifest: BridgeManifest = read_json(&dir.join("bridge_manifest.json")).unwrap();
         assert_json_close(&manifest, &report.manifest);
-        assert_eq!(manifest.files.len(), 14);
+        assert_eq!(manifest.files.len(), 16);
         assert_eq!(manifest.place_at_track_a_seconds, 84.0);
         assert!(manifest.files.iter().any(|f| f.kind == "midi" && f.voice.as_deref() == Some("primary")));
         assert!(manifest.files.iter().any(|f| f.kind == "sample" && f.path == "strudel/samples/counter.wav"));

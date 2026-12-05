@@ -222,6 +222,8 @@ pub struct BridgeManifest {
     pub files: Vec<ManifestFile>,
     /// Placement instructions and the plan's own notes.
     pub notes: Vec<String>,
+    /// Klang Studio export details (present when the live-coding exports were written).
+    pub klang: Option<KlangSection>,
     /// Problems found while exporting (clipping, missing voices, ...).
     pub warnings: Vec<String>,
 }
@@ -323,6 +325,7 @@ pub fn build_manifest(
         _ => None,
     };
     BridgeManifest {
+        klang: None,
         generator: "Rhythmic Bridge".to_string(),
         engine_version: ENGINE_VERSION.to_string(),
         config_name: plan.config.name.clone(),
@@ -434,5 +437,76 @@ mod tests {
         assert_eq!(m.midi_timing_mode, "absolute_audio");
         assert!(m.midi_host_bpm.is_none());
         assert!(m.midi_timing_explanation.ends_with("no MIDI files were written."));
+    }
+}
+
+/// One "Nudge:" line of the plan's notes, parsed.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct KlangNudge {
+    /// "a" or "b".
+    pub track: String,
+    /// Source pulse time − bridge event time; positive means the track is late.
+    pub offset_ms: f64,
+    /// Audition-timeline second the suggestion refers to.
+    pub at_timeline_seconds: f64,
+    /// The free-text advice from the note.
+    pub text: String,
+}
+
+/// The `klang` section of the manifest.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct KlangSection {
+    /// The generated self-playing effect, relative to the export folder.
+    pub file: String,
+    /// MicroNudge "Echo (ms)" setting that matches Track B's bridge period.
+    pub recommended_echo_ms: f64,
+    /// Few-millisecond alignment suggestions for the source tracks.
+    pub nudges: Vec<KlangNudge>,
+}
+
+/// Parse `Nudge: Track A +0.0 ms at 8.000 s (free text)` lines; anything
+/// malformed is skipped.
+pub fn parse_nudges(notes: &[String]) -> Vec<KlangNudge> {
+    notes
+        .iter()
+        .filter_map(|line| {
+            let rest = line.strip_prefix("Nudge: Track ")?;
+            let mut it = rest.splitn(6, ' ');
+            let track = it.next()?.to_ascii_lowercase();
+            if track != "a" && track != "b" {
+                return None;
+            }
+            let offset_ms: f64 = it.next()?.parse().ok()?;
+            (it.next()? == "ms").then_some(())?;
+            (it.next()? == "at").then_some(())?;
+            let at_timeline_seconds: f64 = it.next()?.parse().ok()?;
+            let tail = it.next().unwrap_or("");
+            let text = tail.trim_start_matches("s").trim().trim_start_matches('(').trim_end_matches(')').to_string();
+            (offset_ms.is_finite() && at_timeline_seconds.is_finite()).then_some(KlangNudge { track, offset_ms, at_timeline_seconds, text })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod klang_section_tests {
+    use super::*;
+
+    #[test]
+    fn parses_well_formed_nudges_and_skips_the_rest() {
+        let notes = vec![
+            "Nudge: Track A +0.0 ms at 8.000 s (Track A is on the bridge grid)".to_string(),
+            "Nudge: Track B -3.2 ms at 20.000 s (early)".to_string(),
+            "Nudge: Track C +1.0 ms at 1.000 s (bad track)".to_string(),
+            "Nudge: Track A x ms at 1 s".to_string(),
+            "Something else".to_string(),
+        ];
+        let n = parse_nudges(&notes);
+        assert_eq!(n.len(), 2);
+        assert_eq!(n[0].track, "a");
+        assert_eq!(n[1].offset_ms, -3.2);
+        assert_eq!(n[1].at_timeline_seconds, 20.0);
+        assert_eq!(n[1].text, "early");
     }
 }
