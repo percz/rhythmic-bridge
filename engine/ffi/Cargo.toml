@@ -4,18 +4,19 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[lib]
+name = "rb_ffi"
+crate-type = ["cdylib", "rlib"]
+
 [dependencies]
 rb-core.workspace = true
-rb-rhythm.workspace = true
 rb-sequencer.workspace = true
 rb-synthesis.workspace = true
 rb-audio.workspace = true
 rb-analysis.workspace = true
 rb-transition.workspace = true
 rb-export.workspace = true
-serde.workspace = true
 serde_json.workspace = true
 
-[lib]
-name = "rb_ffi"
-crate-type = ["cdylib", "rlib"]
+[dev-dependencies]
+rb-synthesis.workspace = true

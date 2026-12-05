@@ -859,11 +859,9 @@ dependencies = [
  "rb-audio",
  "rb-core",
  "rb-export",
- "rb-rhythm",
  "rb-sequencer",
  "rb-synthesis",
  "rb-transition",
- "serde",
  "serde_json",
 ]
 
