@@ -31,3 +31,5 @@ app/pubspec.lock.bak
 # Rendered demo audio (regenerate with rb-cli demo); keep only the reports
 examples/demo_*/export/
 examples/demo_*/sources/
+examples/single_*/export/
+examples/single_*/sources/

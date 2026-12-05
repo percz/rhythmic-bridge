@@ -1,6 +1,6 @@
 # Rhythmic Bridge
 
-**Match rhythmic structures, not tempos.** A generative musical transition
+**Match rhythmic structures, not tempos.** Rather than morphing between two rhythmic structures, generate a third that can coexist with both. A generative musical transition
 sequencer built for the Music Hackspace London hackathon (December 2026),
 answering Halina Rice's challenge: transitions between tracks whose tempos
 jump in ways beatmatching cannot handle (120 → 170 BPM).

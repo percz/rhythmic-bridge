@@ -28,7 +28,9 @@ The six panels are stubs. Docs, build scripts and the Klang `.k` instruments
 
 ## Status
 
-The app runs against the engine; see `docs/FEATURES.md`.
+The app runs against the engine; see `docs/FEATURES.md`. Since 5 Dec 2026 the
+default algorithm is the single Euclidean bridge (`docs/SINGLE_BRIDGE.md`);
+the morph mode remains as an experimental option.
 
 ## Still to do
 

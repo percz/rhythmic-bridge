@@ -11,7 +11,11 @@ engine end to end. The integration test covers the demo, playback, candidates,
 recomposition, all seven mixes and export. Screenshots it rendered are in
 `docs/screenshots/`.
 
-## Rhythm engine
+## Single Euclidean bridge (default since 5 Dec 2026)
+
+See `docs/SINGLE_BRIDGE.md`. Works: relationship and approximations, grid offset, steps, rotation, phase, cycle, entry/exit overlaps, optional gating, the Strudel arrangement, three-ring view, simplified controls, step-variation candidates with metrics, bridge/reference/generated-layer exports. Not listened to in Ableton yet.
+
+## Rhythm engine (morph mode, now experimental)
 
 | Feature | Status | Notes |
 |---|---|---|
