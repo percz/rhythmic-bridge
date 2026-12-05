@@ -41,8 +41,22 @@ EngineController fixtureEngine({bool withPlan = true, bool withAnalyses = true, 
   if (withCandidates) {
     engine.candidates = fixtureList('candidates.json').map((e) => Candidate.fromJson(e as Map<String, dynamic>)).toList();
   }
-  engine.trackA = TrackInfo.fromJson({'loaded': true, 'is_demo': true, 'duration': 32.0, 'sample_rate': 48000, 'channels': 2, 'bpm': 120.0});
-  engine.trackB = TrackInfo.fromJson({'loaded': true, 'is_demo': true, 'duration': 32.0, 'sample_rate': 48000, 'channels': 2, 'bpm': 170.0});
+  engine.trackA = TrackInfo.fromJson({
+    'loaded': true,
+    'is_demo': true,
+    'duration': 32.0,
+    'sample_rate': 48000,
+    'channels': 2,
+    'bpm': 120.0,
+  });
+  engine.trackB = TrackInfo.fromJson({
+    'loaded': true,
+    'is_demo': true,
+    'duration': 32.0,
+    'sample_rate': 48000,
+    'channels': 2,
+    'bpm': 170.0,
+  });
   engine.waveformA = List.generate(600, (i) => [-0.4 * (i % 7) / 7, 0.4 * (i % 5) / 5]);
   engine.waveformB = List.generate(600, (i) => [-0.5 * (i % 3) / 3, 0.5 * (i % 4) / 4]);
   return engine;
@@ -65,6 +79,7 @@ Future<void> pumpPanel(
   FakeTransportClock? clock,
   Size size = const Size(1440, 900),
 }) async {
+  Provider.debugCheckInvalidValueType = null;
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
@@ -76,7 +91,10 @@ Future<void> pumpPanel(
         ChangeNotifierProvider<EngineController>.value(value: e),
         Provider<TransportClock>.value(value: c),
       ],
-      child: MaterialApp(theme: buildRbTheme(), home: Scaffold(body: child)),
+      child: MaterialApp(
+        theme: buildRbTheme(),
+        home: Scaffold(body: child),
+      ),
     ),
   );
   await tester.pump();

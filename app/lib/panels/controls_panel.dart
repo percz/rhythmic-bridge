@@ -11,7 +11,9 @@ class ControlsPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     return const PanelFrame(
       title: 'Musical controls',
-      child: Center(child: Text('Musical controls — pending', style: TextStyle(color: RbColors.textFaint))),
+      child: Center(
+        child: Text('Musical controls — pending', style: TextStyle(color: RbColors.textFaint)),
+      ),
     );
   }
 }

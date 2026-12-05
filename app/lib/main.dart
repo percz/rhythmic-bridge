@@ -8,6 +8,10 @@ import 'theme.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  // The TransportClock is a ValueNotifier provided on purpose without rebuilding
+  // dependents: panels listen to it with ValueListenableBuilder so only the
+  // painters that move repaint each frame.
+  Provider.debugCheckInvalidValueType = null;
   runApp(const RhythmicBridgeApp());
 }
 
@@ -25,12 +29,7 @@ class RhythmicBridgeApp extends StatelessWidget {
           dispose: (_, clock) => clock.dispose(),
         ),
       ],
-      child: MaterialApp(
-        title: 'Rhythmic Bridge',
-        debugShowCheckedModeBanner: false,
-        theme: buildRbTheme(),
-        home: const AppShell(),
-      ),
+      child: MaterialApp(title: 'Rhythmic Bridge', debugShowCheckedModeBanner: false, theme: buildRbTheme(), home: const AppShell()),
     );
   }
 }

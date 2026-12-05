@@ -16,25 +16,25 @@ enum VoiceId {
   sourceB;
 
   static VoiceId parse(String s) => switch (s) {
-        'secondary' => VoiceId.secondary,
-        'source_a' => VoiceId.sourceA,
-        'source_b' => VoiceId.sourceB,
-        _ => VoiceId.primary,
-      };
+    'secondary' => VoiceId.secondary,
+    'source_a' => VoiceId.sourceA,
+    'source_b' => VoiceId.sourceB,
+    _ => VoiceId.primary,
+  };
 
   String get json => switch (this) {
-        VoiceId.primary => 'primary',
-        VoiceId.secondary => 'secondary',
-        VoiceId.sourceA => 'source_a',
-        VoiceId.sourceB => 'source_b',
-      };
+    VoiceId.primary => 'primary',
+    VoiceId.secondary => 'secondary',
+    VoiceId.sourceA => 'source_a',
+    VoiceId.sourceB => 'source_b',
+  };
 
   String get label => switch (this) {
-        VoiceId.primary => 'Primary bridge voice',
-        VoiceId.secondary => 'Secondary bridge voice',
-        VoiceId.sourceA => 'Track A rhythm',
-        VoiceId.sourceB => 'Track B rhythm',
-      };
+    VoiceId.primary => 'Primary bridge voice',
+    VoiceId.secondary => 'Secondary bridge voice',
+    VoiceId.sourceA => 'Track A rhythm',
+    VoiceId.sourceB => 'Track B rhythm',
+  };
 }
 
 class Step {
@@ -43,8 +43,7 @@ class Step {
   final bool accent;
   final double velocity;
 
-  factory Step.fromJson(Map<String, dynamic> j) =>
-      Step(active: _b(j['active']), accent: _b(j['accent']), velocity: _d(j['velocity'], 1));
+  factory Step.fromJson(Map<String, dynamic> j) => Step(active: _b(j['active']), accent: _b(j['accent']), velocity: _d(j['velocity'], 1));
 }
 
 class Pattern {
@@ -101,15 +100,15 @@ class NoteEvent {
   final int step;
 
   factory NoteEvent.fromJson(Map<String, dynamic> j) => NoteEvent(
-        voice: VoiceId.parse(_s(j['voice'], 'primary')),
-        time: _d(j['time']),
-        duration: _d(j['duration']),
-        note: _i(j['note'], 60),
-        velocity: _i(j['velocity'], 100),
-        accent: _b(j['accent']),
-        cycle: _i(j['cycle']),
-        step: _i(j['step']),
-      );
+    voice: VoiceId.parse(_s(j['voice'], 'primary')),
+    time: _d(j['time']),
+    duration: _d(j['duration']),
+    note: _i(j['note'], 60),
+    velocity: _i(j['velocity'], 100),
+    accent: _b(j['accent']),
+    cycle: _i(j['cycle']),
+    step: _i(j['step']),
+  );
 }
 
 class CycleInfo {
@@ -145,19 +144,19 @@ class CycleInfo {
   double get stepDuration => steps == 0 ? duration : duration / steps;
 
   factory CycleInfo.fromJson(Map<String, dynamic> j) => CycleInfo(
-        voice: VoiceId.parse(_s(j['voice'], 'primary')),
-        index: _i(j['index']),
-        start: _d(j['start']),
-        duration: _d(j['duration'], 1),
-        pattern: Pattern.fromJson((j['pattern'] as Map<String, dynamic>?) ?? const {}),
-        pulses: _i(j['pulses']),
-        steps: _i(j['steps']),
-        rotation: _i(j['rotation']),
-        frequencyHz: _d(j['frequency_hz']),
-        virtualBpm: _d(j['virtual_bpm']),
-        progress: _d(j['progress']),
-        phaseStart: _d(j['phase_start']),
-      );
+    voice: VoiceId.parse(_s(j['voice'], 'primary')),
+    index: _i(j['index']),
+    start: _d(j['start']),
+    duration: _d(j['duration'], 1),
+    pattern: Pattern.fromJson((j['pattern'] as Map<String, dynamic>?) ?? const {}),
+    pulses: _i(j['pulses']),
+    steps: _i(j['steps']),
+    rotation: _i(j['rotation']),
+    frequencyHz: _d(j['frequency_hz']),
+    virtualBpm: _d(j['virtual_bpm']),
+    progress: _d(j['progress']),
+    phaseStart: _d(j['phase_start']),
+  );
 }
 
 class VoiceEvents {
@@ -190,10 +189,10 @@ class VoiceEvents {
   }
 
   factory VoiceEvents.fromJson(Map<String, dynamic> j) => VoiceEvents(
-        voice: VoiceId.parse(_s(j['voice'], 'primary')),
-        events: (j['events'] as List? ?? const []).map((e) => NoteEvent.fromJson(e as Map<String, dynamic>)).toList(),
-        cycles: (j['cycles'] as List? ?? const []).map((e) => CycleInfo.fromJson(e as Map<String, dynamic>)).toList(),
-      );
+    voice: VoiceId.parse(_s(j['voice'], 'primary')),
+    events: (j['events'] as List? ?? const []).map((e) => NoteEvent.fromJson(e as Map<String, dynamic>)).toList(),
+    cycles: (j['cycles'] as List? ?? const []).map((e) => CycleInfo.fromJson(e as Map<String, dynamic>)).toList(),
+  );
 }
 
 class MorphSample {
@@ -217,15 +216,15 @@ class MorphSample {
   final double phase;
 
   factory MorphSample.fromJson(Map<String, dynamic> j) => MorphSample(
-        time: _d(j['time']),
-        progress: _d(j['progress']),
-        bpm: _d(j['bpm']),
-        frequencyHz: _d(j['frequency_hz']),
-        pulses: _i(j['pulses']),
-        steps: _i(j['steps']),
-        cycleDuration: _d(j['cycle_duration']),
-        phase: _d(j['phase']),
-      );
+    time: _d(j['time']),
+    progress: _d(j['progress']),
+    bpm: _d(j['bpm']),
+    frequencyHz: _d(j['frequency_hz']),
+    pulses: _i(j['pulses']),
+    steps: _i(j['steps']),
+    cycleDuration: _d(j['cycle_duration']),
+    phase: _d(j['phase']),
+  );
 }
 
 class Marker {
@@ -234,8 +233,7 @@ class Marker {
   final String label;
   final String kind;
 
-  factory Marker.fromJson(Map<String, dynamic> j) =>
-      Marker(time: _d(j['time']), label: _s(j['label']), kind: _s(j['kind']));
+  factory Marker.fromJson(Map<String, dynamic> j) => Marker(time: _d(j['time']), label: _s(j['label']), kind: _s(j['kind']));
 }
 
 /// The complete generated transition (engine `TransitionPlan`).
@@ -273,10 +271,10 @@ class TransitionPlan {
   VoiceEvents get secondary => voices[VoiceId.secondary] ?? const VoiceEvents(voice: VoiceId.secondary, events: [], cycles: []);
 
   VoiceEvents voice(VoiceId id) => switch (id) {
-        VoiceId.sourceA => sourceA,
-        VoiceId.sourceB => sourceB,
-        _ => voices[id] ?? VoiceEvents(voice: id, events: const [], cycles: const []),
-      };
+    VoiceId.sourceA => sourceA,
+    VoiceId.sourceB => sourceB,
+    _ => voices[id] ?? VoiceEvents(voice: id, events: const [], cycles: const []),
+  };
 
   MorphSample? morphSampleAt(double t) {
     if (morphTable.isEmpty) return null;
@@ -549,15 +547,15 @@ class Candidate {
   final Map<String, dynamic> raw;
 
   factory Candidate.fromJson(Map<String, dynamic> j) => Candidate(
-        id: _s(j['id']),
-        category: _s(j['category']),
-        title: _s(j['title']),
-        explanation: _s(j['explanation']),
-        score: _d(j['score']),
-        breakdown: (j['breakdown'] as Map<String, dynamic>?) ?? const {},
-        config: (j['config'] as Map<String, dynamic>?) ?? const {},
-        raw: j,
-      );
+    id: _s(j['id']),
+    category: _s(j['category']),
+    title: _s(j['title']),
+    explanation: _s(j['explanation']),
+    score: _d(j['score']),
+    breakdown: (j['breakdown'] as Map<String, dynamic>?) ?? const {},
+    config: (j['config'] as Map<String, dynamic>?) ?? const {},
+    raw: j,
+  );
 }
 
 class TrackInfo {
@@ -583,15 +581,15 @@ class TrackInfo {
   static const none = TrackInfo(loaded: false, path: null, isDemo: false, duration: 0, sampleRate: 0, channels: 0, bpm: null, raw: {});
 
   factory TrackInfo.fromJson(Map<String, dynamic> j) => TrackInfo(
-        loaded: _b(j['loaded']),
-        path: j['path']?.toString(),
-        isDemo: _b(j['is_demo']),
-        duration: _d(j['duration']),
-        sampleRate: _i(j['sample_rate']),
-        channels: _i(j['channels']),
-        bpm: j['bpm'] is num ? _d(j['bpm']) : null,
-        raw: j,
-      );
+    loaded: _b(j['loaded']),
+    path: j['path']?.toString(),
+    isDemo: _b(j['is_demo']),
+    duration: _d(j['duration']),
+    sampleRate: _i(j['sample_rate']),
+    channels: _i(j['channels']),
+    bpm: j['bpm'] is num ? _d(j['bpm']) : null,
+    raw: j,
+  );
 }
 
 /// Deep-merges `patch` into `base` (maps merged recursively, everything else

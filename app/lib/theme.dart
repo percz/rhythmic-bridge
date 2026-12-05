@@ -23,27 +23,25 @@ class RbColors {
   static const ok = Color(0xFF4ADE80);
 
   static Color voice(String voice) => switch (voice) {
-        'secondary' => secondary,
-        'source_a' => trackA,
-        'source_b' => trackB,
-        _ => primary,
-      };
+    'secondary' => secondary,
+    'source_a' => trackA,
+    'source_b' => trackB,
+    _ => primary,
+  };
 }
 
 ThemeData buildRbTheme() {
   final base = ThemeData(brightness: Brightness.dark, useMaterial3: true);
-  final scheme = ColorScheme.fromSeed(
-    seedColor: RbColors.primary,
-    brightness: Brightness.dark,
-    surface: RbColors.panel,
-  );
+  final scheme = ColorScheme.fromSeed(seedColor: RbColors.primary, brightness: Brightness.dark, surface: RbColors.panel);
   return base.copyWith(
     colorScheme: scheme,
     scaffoldBackgroundColor: RbColors.bg,
     canvasColor: RbColors.bg,
     visualDensity: VisualDensity.compact,
     dividerColor: RbColors.border,
-    textTheme: base.textTheme.apply(bodyColor: RbColors.text, displayColor: RbColors.text).copyWith(
+    textTheme: base.textTheme
+        .apply(bodyColor: RbColors.text, displayColor: RbColors.text)
+        .copyWith(
           bodySmall: const TextStyle(fontSize: 11, color: RbColors.textDim),
           bodyMedium: const TextStyle(fontSize: 12, color: RbColors.text),
           labelSmall: const TextStyle(fontSize: 10, color: RbColors.textDim, letterSpacing: 0.4),

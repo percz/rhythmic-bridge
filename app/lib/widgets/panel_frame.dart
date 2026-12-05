@@ -42,16 +42,26 @@ class PanelFrame extends StatelessWidget {
             child: Row(
               children: [
                 if (accent != null) ...[
-                  Container(width: 8, height: 8, decoration: BoxDecoration(color: accent, shape: BoxShape.circle)),
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(color: accent, shape: BoxShape.circle),
+                  ),
                   const SizedBox(width: 6),
                 ],
-                Text(title.toUpperCase(), style: Theme.of(context).textTheme.labelSmall),
-                const Spacer(),
+                Expanded(
+                  child: Text(title.toUpperCase(), style: Theme.of(context).textTheme.labelSmall, overflow: TextOverflow.ellipsis),
+                ),
                 ...actions,
               ],
             ),
           ),
-          Expanded(child: Padding(padding: padding, child: child)),
+          Expanded(
+            child: Material(
+              type: MaterialType.transparency,
+              child: Padding(padding: padding, child: child),
+            ),
+          ),
         ],
       ),
     );

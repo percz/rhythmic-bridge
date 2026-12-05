@@ -131,20 +131,27 @@ class StatusBar extends StatelessWidget {
     return Container(
       height: 22,
       padding: const EdgeInsets.symmetric(horizontal: 10),
-      decoration: const BoxDecoration(border: Border(top: BorderSide(color: RbColors.border))),
+      decoration: const BoxDecoration(
+        border: Border(top: BorderSide(color: RbColors.border)),
+      ),
       child: Row(
         children: [
           if (busy != null) ...[
-            SizedBox(
-              width: 120,
-              child: LinearProgressIndicator(value: engine.jobProgress > 0 ? engine.jobProgress : null, minHeight: 3),
-            ),
+            SizedBox(width: 120, child: LinearProgressIndicator(value: engine.jobProgress > 0 ? engine.jobProgress : null, minHeight: 3)),
             const SizedBox(width: 8),
             Text(busy, style: Theme.of(context).textTheme.bodySmall),
           ] else if (err != null)
-            Expanded(child: Text(err, style: const TextStyle(fontSize: 11, color: RbColors.danger), overflow: TextOverflow.ellipsis))
+            Expanded(
+              child: Text(
+                err,
+                style: const TextStyle(fontSize: 11, color: RbColors.danger),
+                overflow: TextOverflow.ellipsis,
+              ),
+            )
           else if (engine.log.isNotEmpty)
-            Expanded(child: Text(engine.log.last, style: Theme.of(context).textTheme.bodySmall, overflow: TextOverflow.ellipsis)),
+            Expanded(
+              child: Text(engine.log.last, style: Theme.of(context).textTheme.bodySmall, overflow: TextOverflow.ellipsis),
+            ),
           const Spacer(),
           Text(
             'engine ${engine.version}${engine.hasAudioDevice ? '' : ' · no audio device'}',

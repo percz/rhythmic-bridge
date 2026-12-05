@@ -27,15 +27,15 @@ typedef _F64D = double Function(Pointer<Void>);
 /// it can be passed to `Isolate.run` for long-running commands.
 class RbFfi {
   RbFfi._(DynamicLibrary lib)
-      : _engineNew = lib.lookupFunction<_EngineNewC, _EngineNewD>('rb_engine_new'),
-        _engineFree = lib.lookupFunction<_EngineFreeC, _EngineFreeD>('rb_engine_free'),
-        _command = lib.lookupFunction<_CommandC, _CommandD>('rb_engine_command'),
-        _stringFree = lib.lookupFunction<_StringFreeC, _StringFreeD>('rb_string_free'),
-        _position = lib.lookupFunction<_U64C, _U64D>('rb_transport_position'),
-        _seconds = lib.lookupFunction<_F64C, _F64D>('rb_transport_seconds'),
-        _sampleRate = lib.lookupFunction<_U32C, _U32D>('rb_transport_sample_rate'),
-        _isPlaying = lib.lookupFunction<_I32C, _I32D>('rb_transport_is_playing'),
-        _duration = lib.lookupFunction<_F64C, _F64D>('rb_transport_duration');
+    : _engineNew = lib.lookupFunction<_EngineNewC, _EngineNewD>('rb_engine_new'),
+      _engineFree = lib.lookupFunction<_EngineFreeC, _EngineFreeD>('rb_engine_free'),
+      _command = lib.lookupFunction<_CommandC, _CommandD>('rb_engine_command'),
+      _stringFree = lib.lookupFunction<_StringFreeC, _StringFreeD>('rb_string_free'),
+      _position = lib.lookupFunction<_U64C, _U64D>('rb_transport_position'),
+      _seconds = lib.lookupFunction<_F64C, _F64D>('rb_transport_seconds'),
+      _sampleRate = lib.lookupFunction<_U32C, _U32D>('rb_transport_sample_rate'),
+      _isPlaying = lib.lookupFunction<_I32C, _I32D>('rb_transport_is_playing'),
+      _duration = lib.lookupFunction<_F64C, _F64D>('rb_transport_duration');
 
   static RbFfi? _instance;
   static String? _resolvedPath;
@@ -64,9 +64,11 @@ class RbFfi {
         return DynamicLibrary.open(c);
       }
     }
-    throw StateError('librb_ffi.dylib not found. Build the engine with '
-        'scripts/build_engine.sh or set RHYTHMIC_BRIDGE_LIB. Searched:\n'
-        '${candidates.join('\n')}');
+    throw StateError(
+      'librb_ffi.dylib not found. Build the engine with '
+      'scripts/build_engine.sh or set RHYTHMIC_BRIDGE_LIB. Searched:\n'
+      '${candidates.join('\n')}',
+    );
   }
 
   /// Where the library is looked for, in order: `RHYTHMIC_BRIDGE_LIB`, the app

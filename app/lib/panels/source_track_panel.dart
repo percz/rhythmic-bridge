@@ -15,7 +15,9 @@ class SourceTrackPanel extends StatelessWidget {
     return PanelFrame(
       title: 'Track ${track.toUpperCase()}',
       accent: track == 'a' ? RbColors.trackA : RbColors.trackB,
-      child: const Center(child: Text('Source track — pending', style: TextStyle(color: RbColors.textFaint))),
+      child: const Center(
+        child: Text('Source track — pending', style: TextStyle(color: RbColors.textFaint)),
+      ),
     );
   }
 }

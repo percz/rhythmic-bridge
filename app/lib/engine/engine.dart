@@ -79,8 +79,10 @@ class EngineController extends ChangeNotifier {
       version = v['version']?.toString() ?? '';
       hasAudioDevice = v['audio_device'] == true;
       sampleRate = (v['sample_rate'] as num?)?.toInt() ?? 48000;
-      _logLine('Engine ${version.isEmpty ? '' : 'v$version '}loaded from ${RbFfi.libraryPath}'
-          '${hasAudioDevice ? '' : ' (no audio output device: playback disabled)'}');
+      _logLine(
+        'Engine ${version.isEmpty ? '' : 'v$version '}loaded from ${RbFfi.libraryPath}'
+        '${hasAudioDevice ? '' : ' (no audio output device: playback disabled)'}',
+      );
       await _refreshAll();
     } catch (e) {
       initError = e.toString();
@@ -151,9 +153,10 @@ class EngineController extends ChangeNotifier {
       }
       return result;
     } catch (e) {
+      // Reported in the status bar; UI handlers never see an exception.
       lastError = e.toString();
       _logLine('Error: $e');
-      rethrow;
+      return null;
     } finally {
       busy = null;
       notifyListeners();
@@ -260,14 +263,20 @@ class EngineController extends ChangeNotifier {
     demoBpmA = bpmA ?? demoBpmA;
     demoBpmB = bpmB ?? demoBpmB;
     demoMode = mode ?? demoMode;
-    await _run({'cmd': 'set_demo', 'bpm_a': demoBpmA, 'bpm_b': demoBpmB, 'seconds': seconds, 'mode': demoMode},
-        'Generating demo tracks (${demoBpmA.round()} → ${demoBpmB.round()} BPM, $demoMode analysis)');
+    final ok = await _run({
+      'cmd': 'set_demo',
+      'bpm_a': demoBpmA,
+      'bpm_b': demoBpmB,
+      'seconds': seconds,
+      'mode': demoMode,
+    }, 'Generating demo tracks (${demoBpmA.round()} → ${demoBpmB.round()} BPM, $demoMode analysis)');
+    if (ok == null) return;
     _logLine('Demo set: ${demoBpmA.round()} → ${demoBpmB.round()} BPM, analysis mode "$demoMode"');
     await _refreshAll();
   }
 
   Future<void> loadTrack(String track, String path) async {
-    await _run({'cmd': 'load_track', 'track': track, 'path': path}, 'Loading ${track.toUpperCase()}: $path');
+    if (await _run({'cmd': 'load_track', 'track': track, 'path': path}, 'Loading ${track.toUpperCase()}: $path') == null) return;
     _logLine('Loaded Track ${track.toUpperCase()} from $path');
     await _refreshAll();
   }
@@ -276,7 +285,7 @@ class EngineController extends ChangeNotifier {
     final req = <String, dynamic>{'cmd': 'analyze', 'track': track};
     if (region != null) req['region'] = region;
     if (mode != null) req['mode'] = mode;
-    await _run(req, 'Analysing Track ${track.toUpperCase()}');
+    if (await _run(req, 'Analysing Track ${track.toUpperCase()}') == null) return;
     await refreshAnalyses();
     await refreshPlan();
     await refreshCandidates();
@@ -284,13 +293,14 @@ class EngineController extends ChangeNotifier {
 
   Future<void> generateCandidates() async {
     final r = await _run({'cmd': 'generate_candidates'}, 'Generating candidates');
+    if (r == null) return;
     if (r is List) candidates = r.map((e) => Candidate.fromJson(e as Map<String, dynamic>)).toList();
     await refreshCandidates();
     _logLine('${candidates.length} candidates generated');
   }
 
   Future<void> selectCandidate(String id) async {
-    await _run({'cmd': 'select_candidate', 'id': id}, 'Composing candidate');
+    if (await _run({'cmd': 'select_candidate', 'id': id}, 'Composing candidate') == null) return;
     selectedCandidateId = id;
     await refreshConfig();
     await refreshPlan();
@@ -370,8 +380,7 @@ class EngineController extends ChangeNotifier {
   Future<void> pause() => _transport('pause');
   Future<void> stop() => _transport('stop');
   Future<void> seek(double seconds) => _transport('seek', {'seconds': seconds});
-  Future<void> setLoop(bool enabled, double start, double end) =>
-      _transport('set_loop', {'enabled': enabled, 'start': start, 'end': end});
+  Future<void> setLoop(bool enabled, double start, double end) => _transport('set_loop', {'enabled': enabled, 'start': start, 'end': end});
   Future<void> setGainDb(double db) => _transport('set_gain', {'db': db});
 
   Future<void> _transport(String cmd, [Map<String, dynamic> extra = const {}]) async {
@@ -390,8 +399,13 @@ class EngineController extends ChangeNotifier {
   }
 
   Future<void> auditionComponent(String track, String componentId, {String mode = 'click', double seconds = 8}) async {
-    await _run({'cmd': 'audition_component', 'track': track, 'component_id': componentId, 'mode': mode, 'seconds': seconds},
-        'Preparing ${mode == 'click' ? 'click' : 'filtered'} preview');
+    await _run({
+      'cmd': 'audition_component',
+      'track': track,
+      'component_id': componentId,
+      'mode': mode,
+      'seconds': seconds,
+    }, 'Preparing ${mode == 'click' ? 'click' : 'filtered'} preview');
     auditioningComponent = componentId;
     notifyListeners();
     await play();

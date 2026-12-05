@@ -11,7 +11,9 @@ class TransitionTimelinePanel extends StatelessWidget {
   Widget build(BuildContext context) {
     return const PanelFrame(
       title: 'Transition timeline',
-      child: Center(child: Text('Transition timeline — pending', style: TextStyle(color: RbColors.textFaint))),
+      child: Center(
+        child: Text('Transition timeline — pending', style: TextStyle(color: RbColors.textFaint)),
+      ),
     );
   }
 }
