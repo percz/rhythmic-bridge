@@ -80,13 +80,19 @@ phase `Φ_c + K_c` (so its duration is `K/f` for constant `f`). Step `i` fires w
 `Φ(t)` crosses `Φ_c + K_c · i / N_c`. Because `Φ` is monotonic and patterns only
 change at cycle boundaries there are no double triggers, no missing steps and
 no phase resets. Swing delays odd steps by `swing · step/2`; timing variation is a
-seeded jitter. `auto_phase` places cycle 0 so that step 0 lands on the nearest
-Track A pulse after the voice entrance; optional end correction adds
-`δ · smoothstep(p(t))` (|δ| ≤ 0.5 pulse) so the final cycles land on Track B pulses.
+seeded jitter. `auto_phase` starts cycle 0 on the first Track A **beat** at or after the grid
+start (the bridge's first virtual bar then coincides with A's beat grid; the
+component's own pulses are the fallback when no beat grid is known). The
+optional end correction warps all step times by `δ · smoothstep(u(t))`
+(|δ| ≤ 0.5 pulse, `u` = position inside the morph window) so the first pulse
+after the morph, and with it the final cycles, land on Track B's pulses.
 
-Locked counter voice: shares the primary's cycles (start, duration, N) with
-`K2 = max(1, round(K1 · ratio))` and its own rotation. Independent counter
-voice: its own clock, spec and phase.
+The sequencer first builds a **grid** (`build_grid`): the cycles with their
+resolved patterns and the exact time of every step. `voice_from_grid` emits the
+owning voice's events from it. A locked counter voice (`counter_from_grid`)
+uses the very same step times with `K2 = max(1, round(K1 · ratio))` and its own
+rotation, so the two voices interlock sample-accurately. An independent counter
+voice gets its own grid (own clock, spec and phase).
 
 Output: `VoiceEvents { voice, events: Vec<NoteEvent>, cycles: Vec<CycleInfo> }`.
 `CycleInfo` is what the UI draws (pattern, K, N, rotation, start, duration, f,
@@ -103,27 +109,41 @@ subdivision/ratio/phrase helpers, `Band`, `RhythmicComponent`, `Pattern/Step`,
 
 ### rb-rhythm
 ```rust
-pub fn bjorklund(pulses: u32, steps: u32) -> Result<Vec<bool>, RbError>;
-pub fn euclidean(pulses: u32, steps: u32, rotation: i32) -> Result<Pattern, RbError>;
+pub fn bjorklund(pulses: u32, steps: u32) -> RbResult<Vec<bool>>;      // identical to Tidal/Strudel `bjork`
+pub fn euclidean(pulses: u32, steps: u32, rotation: i32) -> RbResult<Pattern>;   // rotation moves the pattern right
 pub fn rotate(pattern: &Pattern, rotation: i32) -> Pattern;
-pub fn presets() -> Vec<(String, u32, u32)>;           // "E(3,8)" etc.
+pub fn straight(pulses: u32) -> Pattern;                               // N = K
+pub fn polymetric(pulses: u32, steps: u32, beats: f64) -> RbResult<Pattern>;
+pub fn presets() -> Vec<EuclidPreset>;                                 // E(3,8), E(5,8), E(7,12), ...
+pub fn apply_accents(pattern: &mut Pattern, mode: AccentMode, steps_per_beat: f64);
 pub fn counter_pulses(primary_pulses: u32, ratio: Ratio) -> u32;
 pub fn actual_ratio(primary_pulses: u32, counter_pulses: u32) -> f64;
-pub fn straight(pulses: u32) -> Pattern;               // N = K
-pub fn extracted_pattern(onsets: &[f64], cycle_start: f64, cycle_len: f64, steps: u32, cycles: u32) -> Pattern;
-pub fn apply_accents(pattern: &mut Pattern, mode: AccentMode, beats_per_cycle: u32);
+pub fn extracted_pattern(onsets: &[f64], period_start: f64, period_len: f64, steps: u32) -> Pattern;
+pub fn resample_pattern(pattern: &Pattern, steps: u32) -> Pattern;     // keeps pulse positions
 pub fn best_rotation(pattern: &Pattern, cycle_start: f64, cycle_len: f64, pulse_times: &[f64]) -> i32;
-pub fn resolve_pattern(spec: &RhythmSpec, state: &MorphState, voice: &VoiceConfig, ctx: &PatternContext) -> Result<Pattern, RbError>;
+pub fn pattern_similarity(a: &Pattern, b: &Pattern) -> f64;
+pub struct PatternContext { pub extracted_a: Option<Pattern>, pub extracted_b: Option<Pattern>, pub custom: Option<Pattern>, pub bar_beats: f64 }
+pub struct ResolvedPattern { pub pattern: Pattern, pub pulses: u32, pub steps: u32, pub rotation: i32, pub frequency_hz: f64, pub cycle_pulses: u32 }
+pub fn resolve_pattern(spec: &RhythmSpec, state: &MorphState, voice: &VoiceConfig, ctx: &PatternContext) -> RbResult<ResolvedPattern>;
 ```
 
 ### rb-sequencer
 ```rust
-pub struct VoiceClock { .. }    // built from fa, fb, bpm_a, bpm_b, curve, morph window; phase_at(t), freq_at(t), bpm_at(t), progress_at(t), time_at_phase(φ)
-pub fn schedule_voice(req: &VoiceScheduleRequest) -> Result<VoiceEvents, RbError>;
-pub fn schedule_locked_counter(primary: &VoiceEvents, req: &CounterScheduleRequest) -> Result<VoiceEvents, RbError>;
-pub fn component_click_events(pulse_times: &[f64], window: (f64, f64), voice: VoiceId, note: u8) -> Vec<NoteEvent>;
-pub fn morph_table(clock: &VoiceClock, t0: f64, t1: f64, step: f64, spec: &MorphSpec) -> Vec<MorphSample>;
-pub fn check_continuity(events: &VoiceEvents) -> Result<(), RbError>;   // used by tests and the UI
+pub struct VoiceClock { .. }   // VoiceClock::new(&MorphSpec, morph_window); progress_at/state_at/freq_at/bpm_at/phase_at(t), time_at_phase(φ)
+pub struct GridRequest { pub voice: VoiceId, pub config: VoiceConfig, pub morph: MorphSpec, pub morph_window: (f64, f64),
+                         pub grid_window: (f64, f64), pub align_start: Vec<f64>, pub align_end: Vec<f64>,
+                         pub context: PatternContext, pub end_phase_correction: bool }
+pub struct GridCycle { pub info: CycleInfo, pub step_times: Vec<f64> }          // steps + 1 entries
+pub struct Grid { pub voice: VoiceId, pub cycles: Vec<GridCycle>, pub clock: VoiceClock, pub anchor: f64, pub end_correction_seconds: f64 }
+pub fn build_grid(req: &GridRequest) -> RbResult<Grid>;
+pub fn voice_from_grid(grid: &Grid, cfg: &VoiceConfig, voice: VoiceId, window: (f64, f64), seed: u64) -> RbResult<VoiceEvents>;
+pub struct CounterScheduleRequest { pub config: VoiceConfig, pub ratio: Ratio, pub rotation: i32, pub window: (f64, f64), pub seed: u64, pub context: PatternContext }
+pub fn counter_from_grid(grid: &Grid, req: &CounterScheduleRequest) -> RbResult<VoiceEvents>;
+pub fn schedule_voice(req: &VoiceScheduleRequest) -> RbResult<VoiceEvents>;      // build_grid + voice_from_grid
+pub fn component_click_events(pulse_times: &[f64], window: (f64, f64), voice: VoiceId, note: u8, velocity: u8) -> Vec<NoteEvent>;
+pub fn morph_table(clock: &VoiceClock, t0: f64, t1: f64, step: f64) -> Vec<MorphSample>;
+pub fn check_continuity(events: &VoiceEvents) -> RbResult<()>;                   // used by tests, the CLI and the UI
+pub fn average_frequency(events: &VoiceEvents, t0: f64, t1: f64) -> f64;
 ```
 
 ### rb-synthesis
@@ -231,7 +251,13 @@ secondary amber `#FBBF24`.
   notes; percussion voices use the configured MIDI note (default 36/42).
 - WAV: stereo 24-bit 48 kHz default; identical origin and length; soft limiter
   only on the audition mix, never on stems; no per-stem normalisation.
-- Strudel: `bridge.strudel.js` with a `timeCat` of per-cycle `euclidRot(k,n,r)`
-  patterns weighted by cycle seconds, `.slow(total)` with `setcps(1)`; one
-  variant using built-in synths, one using exported one-shot samples
-  (`strudel/samples/*.wav`) via `samples(...)`.
+- Strudel: `bridge.strudel.js` with one `stepcat([seconds, pattern], ...)` per
+  voice (weights are real seconds, `.slow(total)`, `setcpm(60)` so a cycle is a
+  second). Every cycle is an explicit `.struct("x ~ x x ...")` derived from the
+  plan's events when the voice window clips it; complete Euclidean cycles are
+  written as `euclidRot(k, n, r)` (Strudel's Bjorklund and rotation convention
+  were verified against its source and match `rb-rhythm`). One
+  variant uses built-in synths, one the exported one-shot samples
+  (`strudel/samples/<sound>/<sound>.wav`, served by `npx @strudel/sampler`).
+- Klang Studio: `klang/Bridge_Sequence.k`, a self-playing Stereo::Effect with
+  the event timeline baked in (see `integrations/klang/README.md`).

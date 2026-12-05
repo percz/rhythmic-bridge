@@ -40,7 +40,7 @@ to while the dominant pulse changes around it.
 
 `E(K, N)` distributes `K` pulses as evenly as possible over `N` steps
 (Bjorklund). Canonical forms start with a pulse: `E(3,8) = x..x..x.`,
-`E(5,8) = x.xx.xx.`, `E(12,16) = xxx.xxx.xxx.xxx.`. Rotation by `r` moves the
+`E(5,8) = x.xx.xx.`, `E(12,16) = x.xxx.xxx.xxx.xx`. Rotation by `r` moves the
 pattern right by `r` steps. A manually edited pattern is a custom pattern.
 
 The counter voice shares the grid: `K₂ = max(1, round(K₁ × ratio))` with a
@@ -93,8 +93,9 @@ pattern only changes at cycle boundaries:
 * the instantaneous frequency can change inside a cycle without a jump,
 * the average pulse rate over any cycle is exactly the intended `F`.
 
-Phase alignment: cycle 0 is placed on the nearest pulse of the selected Track A
-component after the voice entrance. At the far end an optional correction adds
+Phase alignment: cycle 0 starts on the first Track A beat after the voice
+entrance, so the bridge's first virtual bar coincides with A's beat grid
+(the selected component's own pulses are the fallback when no beat grid is known). At the far end an optional correction adds
 `δ × smoothstep(T)` to the phase, `|δ| ≤ ½ pulse`, so the final cycles land on
 Track B's pulses; spread over the morph this is an inaudible frequency tweak.
 
