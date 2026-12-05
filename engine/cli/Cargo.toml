@@ -13,6 +13,7 @@ rb-audio.workspace = true
 rb-analysis.workspace = true
 rb-transition.workspace = true
 rb-export.workspace = true
+rb-live.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 clap.workspace = true

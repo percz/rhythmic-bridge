@@ -1,5 +1,6 @@
 # Restricted artist material (hackathon data-use conditions) - never commit
 RiceDemoFiles/
+MHS-XFADE/
 artist_material/
 *.als
 *.asd

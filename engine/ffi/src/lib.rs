@@ -7,6 +7,7 @@
 pub mod commands;
 pub mod engine;
 pub mod jobs;
+pub mod live;
 
 use commands::{dispatch, Shared};
 use engine::Engine;

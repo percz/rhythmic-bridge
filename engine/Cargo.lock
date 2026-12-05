@@ -926,6 +926,7 @@ dependencies = [
  "rb-audio",
  "rb-core",
  "rb-export",
+ "rb-live",
  "rb-rhythm",
  "rb-sequencer",
  "rb-synthesis",
@@ -962,10 +963,19 @@ dependencies = [
  "rb-audio",
  "rb-core",
  "rb-export",
+ "rb-live",
  "rb-midi",
  "rb-sequencer",
  "rb-synthesis",
  "rb-transition",
+ "serde_json",
+]
+
+[[package]]
+name = "rb-live"
+version = "0.1.0"
+dependencies = [
+ "serde",
  "serde_json",
 ]
 

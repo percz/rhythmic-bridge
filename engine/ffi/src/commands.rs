@@ -40,7 +40,7 @@ fn text<'a>(req: &'a Value, name: &str) -> Result<&'a str, String> {
     field(req, name)?.as_str().ok_or_else(|| format!("\"{name}\" must be a string"))
 }
 
-fn track(req: &Value) -> Result<TrackId, String> {
+pub(crate) fn track(req: &Value) -> Result<TrackId, String> {
     match text(req, "track")? {
         "a" | "A" => Ok(TrackId::A),
         "b" | "B" => Ok(TrackId::B),
@@ -72,13 +72,13 @@ pub fn merge(base: &mut Value, patch: &Value) {
     }
 }
 
-fn track_info(e: &Engine, t: TrackId) -> Value {
+pub(crate) fn track_info(e: &Engine, t: TrackId) -> Value {
     match e.track(t) {
-        None => json!({"loaded": false, "path": null, "is_demo": false, "duration": 0.0, "sample_rate": 0, "channels": 0, "bpm": null, "analysis_region": null}),
+        None => json!({"loaded": false, "path": null, "label": null, "is_demo": false, "duration": 0.0, "sample_rate": 0, "channels": 0, "bpm": null, "analysis_region": null}),
         Some(ts) => {
             let r = ts.analysis.as_ref().map(|a| a.region).unwrap_or_else(|| e.default_region(t));
             json!({
-                "loaded": true, "path": ts.path, "is_demo": ts.is_demo, "duration": ts.duration(),
+                "loaded": true, "path": ts.path, "label": ts.label, "is_demo": ts.is_demo, "duration": ts.duration(),
                 "sample_rate": ts.buffer.sample_rate, "channels": ts.buffer.channels,
                 "bpm": ts.analysis.as_ref().and_then(|a| a.bpm_value()),
                 "analysis_region": [r.start, r.end],
@@ -156,7 +156,7 @@ fn set_midi(shared: &Shared, req: &Value) -> Res {
 }
 
 /// Adopt an analysis result: store it, follow its BPM unless the user set one.
-fn adopt_analysis(e: &mut Engine, t: TrackId, a: AnalysisResult) {
+pub(crate) fn adopt_analysis(e: &mut Engine, t: TrackId, a: AnalysisResult) {
     if !e.bpm_user_set[idx(t)] {
         if let Some(b) = a.bpm_value().filter(|b| b.is_finite() && *b > 0.0) {
             match t {
@@ -520,6 +520,19 @@ pub fn dispatch(shared: &Shared, jobs: &Arc<Jobs>, req: &Value) -> Reply {
             e.loop_state = (false, 0.0, 0.0);
             e.load_mix().map(|_| json!({})).map_err(s)
         }
+        "live_start" => crate::live::start(shared, req),
+        "live_stop" => crate::live::stop(shared),
+        "live_status" => Ok(crate::live::status(&lock(shared))),
+        "live_fire" => crate::live::fire(shared, req),
+        "live_stop_track" => crate::live::stop_track(shared, req),
+        "live_rescan" => crate::live::rescan(shared),
+        "live_install_device" => crate::live::install_device(req),
+        "audio_inputs" => crate::live::audio_inputs(),
+        "capture_open" => crate::live::capture_open(shared, req),
+        "capture_close" => crate::live::capture_close(shared),
+        "sample_start" => crate::live::sample_start(shared, req),
+        "sample_cancel" => crate::live::sample_cancel(shared),
+        "sample_finish" => crate::live::sample_finish(shared, jobs, req),
         "export" => export(shared, jobs, req),
         "export_strudel" => export_strudel(shared, req),
         "clean_caches" => {

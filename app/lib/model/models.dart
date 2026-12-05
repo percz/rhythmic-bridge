@@ -743,6 +743,9 @@ class TrackInfo {
 
   static const none = TrackInfo(loaded: false, path: null, isDemo: false, duration: 0, sampleRate: 0, channels: 0, bpm: null, raw: {});
 
+  /// Name of a track without a file (sampled from Live's audio).
+  String? get label => raw['label']?.toString();
+
   factory TrackInfo.fromJson(Map<String, dynamic> j) => TrackInfo(
     loaded: _b(j['loaded']),
     path: j['path']?.toString(),

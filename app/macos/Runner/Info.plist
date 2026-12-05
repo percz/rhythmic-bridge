@@ -28,5 +28,7 @@
 	<string>MainMenu</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Rhythmic Bridge records the audio input you choose (for example a loopback device Ableton Live sends a track to) to sample and analyse the track that is playing. Nothing leaves this Mac.</string>
 </dict>
 </plist>

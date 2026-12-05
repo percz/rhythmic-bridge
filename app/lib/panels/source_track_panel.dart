@@ -3,11 +3,13 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../engine/engine.dart';
+import '../engine/live_controller.dart';
 import '../engine/transport_clock.dart';
 import '../model/models.dart';
 import '../painters/rhythm_spectrum_painter.dart';
 import '../painters/waveform_painter.dart';
 import '../theme.dart';
+import '../widgets/live_source.dart';
 import '../widgets/panel_frame.dart';
 
 /// One source track: file, BPM, waveform with the analysis region and
@@ -106,11 +108,12 @@ class _SourceTrackPanelState extends State<SourceTrackPanel> {
     final info = _isA ? e.trackA : e.trackB;
     final analysis = _isA ? e.analysisA : e.analysisB;
     final small = Theme.of(context).textTheme.bodySmall!;
+    final tab = context.select<LiveController, String>((l) => l.tab[widget.track] ?? 'load');
     final name = !info.loaded
         ? 'No file'
         : info.isDemo
         ? 'Synthetic demo track'
-        : info.path!.split('/').last;
+        : info.label ?? info.path?.split('/').last ?? 'Untitled';
     final bpmKey = _isA ? 'bpm_a' : 'bpm_b';
     final cfgBpm = (e.config[bpmKey] as num?)?.toDouble();
     if (_bpm.text.isEmpty && cfgBpm != null) _bpm.text = cfgBpm.toStringAsFixed(1);
@@ -119,15 +122,28 @@ class _SourceTrackPanelState extends State<SourceTrackPanel> {
       title: 'Track ${widget.track.toUpperCase()}${_isA ? ' (outgoing)' : ' (incoming)'}',
       accent: _color,
       actions: [
-        TextButton(
-          style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
-          onPressed: e.busy == null ? () => _load(e) : null,
-          child: const Text('Load…', style: TextStyle(fontSize: 11)),
-        ),
+        for (final (t, label, tip) in [
+          ('live', 'Live', _isA ? 'Sample the track playing in Ableton Live' : 'Choose the next track from Ableton Live'),
+          ('load', 'Load', 'Load an audio file'),
+        ])
+          Tooltip(
+            message: tip,
+            child: TextButton(
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                minimumSize: Size.zero,
+                backgroundColor: tab == t ? _color.withValues(alpha: 0.15) : null,
+              ),
+              onPressed: () => context.read<LiveController>().setTab(widget.track, t),
+              child: Text(label, style: TextStyle(fontSize: 11, color: tab == t ? _color : RbColors.textDim)),
+            ),
+          ),
       ],
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (tab == 'live') ...[LiveSourceView(track: widget.track), const SizedBox(height: 3)],
           Row(
             children: [
               Expanded(
@@ -139,6 +155,16 @@ class _SourceTrackPanelState extends State<SourceTrackPanel> {
               ),
               if (info.loaded)
                 Text('${info.duration.toStringAsFixed(1)} s · ${info.sampleRate ~/ 1000} kHz · ${info.channels} ch', style: small),
+              if (tab == 'load')
+                TextButton(
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    minimumSize: Size.zero,
+                  ),
+                  onPressed: e.busy == null ? () => _load(e) : null,
+                  child: const Text('Load…', style: TextStyle(fontSize: 11)),
+                ),
             ],
           ),
           Row(
@@ -322,7 +348,11 @@ class _SourceTrackPanelState extends State<SourceTrackPanel> {
                     padding: const EdgeInsets.symmetric(horizontal: 4),
                     color:
                         selP == c.id ||
-                            (selP == null && e.plan?.single == null && drivingHz != null && (c.frequencyHz - drivingHz).abs() < 1e-6 && c.harmonicOf == null)
+                            (selP == null &&
+                                e.plan?.single == null &&
+                                drivingHz != null &&
+                                (c.frequencyHz - drivingHz).abs() < 1e-6 &&
+                                c.harmonicOf == null)
                         ? _color.withValues(alpha: 0.18)
                         : null,
                     child: Row(

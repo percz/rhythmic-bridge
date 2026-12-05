@@ -11,17 +11,21 @@
 //!   band-pass used for the "filtered preview" of a band.
 //! * [`Player`] / [`TransportClock`] — cpal output transport whose sample position is the
 //!   authoritative clock for the UI.
+//! * [`Capture`] / [`input_devices`] — cpal input recorded into a ring, for
+//!   sampling a track that is playing in Ableton Live.
 //!
 //! Nothing here panics on user input: failures are [`rb_core::RbError`].
 
 #![warn(missing_docs)]
 
+pub mod capture;
 pub mod filter;
 pub mod load;
 pub mod overview;
 pub mod player;
 pub mod resample;
 
+pub use capture::{input_devices, Capture, InputDevice};
 pub use filter::{band_filter, Biquad};
 pub use load::{audio_info, load_audio, save_wav, AudioInfo, MAX_LOAD_CHANNELS};
 pub use overview::{overview, peak_db, rms_db, MAX_OVERVIEW_BINS};

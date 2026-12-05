@@ -55,6 +55,7 @@ See `docs/SINGLE_BRIDGE.md`. Works: relationship and approximations, grid offset
 | Eight LEDs (bridge family) and live MIDI out | Untested | "Bridge out" panel, first tab; LEDs show without MIDI; CoreMIDI or virtual port. |
 | Demo mode, presets, known/analyse switch, BPM fields | Works | Demo generates on first launch. |
 | Load WAV/AIFF/FLAC/MP3 per track | Partial | Engine and FFI tested; file dialog not exercised by a test. |
+| Ableton Live link (Live / Load tabs) | Built, not yet tried in Live | Max for Live device reports the set over localhost UDP; Track A sampled from an audio input (SAMPLING), Track B from its clip file, launched from the app. OSC, link and device-file unit tests only. See [ABLETON_LIVE.md](ABLETON_LIVE.md). |
 | Waveform, analysis region drag, transition point | Partial | Region always highlighted (outside dimmed); defaults to the last 4 bars of A and first 4 bars of B; dragging not tested. |
 | Component list, select for primary or secondary | Works | Widget test. |
 | Audition a component (click / filtered preview) | Partial | Engine tested; not listened to from the app. |

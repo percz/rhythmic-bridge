@@ -37,7 +37,7 @@ candidates are exactly the serde shapes of the `rb-core` types
 | `demo_presets` | — | `[{bpm_a, bpm_b, label}]` |
 | `set_demo` | `bpm_a?, bpm_b?, seconds? (8–300, default 32), mode?: "known"\|"auto"` | `{track_a, track_b, analysis_mode, plan_summary}`. Generates both synthetic tracks, analyses them (known parameters, or real audio analysis that never sees the known parameters), composes and renders the current mix. Synchronous, about a second. |
 | `load_track` (job) | `track: "a"\|"b", path` | `track_info`. Reads the file only; clears that track's analysis, candidates and plan. |
-| `track_info` | `track` | `{loaded, path, is_demo, duration, sample_rate, channels, bpm, analysis_region: [s,e]}` |
+| `track_info` | `track` | `{loaded, path, label, is_demo, duration, sample_rate, channels, bpm, analysis_region: [s,e]}`; `label` names a sampled track (no `path`). |
 | `waveform` | `track, bins` | `[[min, max], ...]` |
 | `analyze` | `track, region?: [s,e], mode?` | Demo tracks in known mode: immediate summary. Otherwise a job. Summary: `{bpm, components, insufficient_rhythm, messages}`. Adopts the BPM unless the user set one, drops component selections the new analysis lacks, recomposes when both tracks exist. |
 | `analysis` / `components` | `track` | `AnalysisResult` / its components; error before analysis. |
@@ -59,4 +59,17 @@ candidates are exactly the serde shapes of the `rb-core` types
 | `stop_audition` | — | `{}`; reloads the current mix with the loop off. |
 | `export` (job) | `dir, config?: partial ExportConfig, include_audition_mix?` | `{files, warnings, manifest_path, midi_mode_explanation}`. Renders at the export rate. The audition mix (which contains the source recordings) is written only when requested. |
 | `export_strudel` | `dir` | `{files}` |
+| `live_start` | `listen_port? (9017), send_port? (9018)` | `live_status`. Listens on 127.0.0.1 for the Rhythmic Bridge Link device (docs/ABLETON_LIVE.md). |
+| `live_stop` | — | `live_status` |
+| `live_status` | — | `{link: LiveState + {listen_port, send_port} \| null, capture: {device, sample_rate, device_channels, first_channel, ring_seconds, seconds, peak, dropped_frames, error} \| null, sampling: {track, seconds_needed, seconds_captured, label, ready} \| null}`. `peak` is the largest level since the previous call. |
+| `live_fire` | `track_index, slot` | `{}`; launches the clip in Live. |
+| `live_stop_track` | `track_index` | `{}` |
+| `live_rescan` | — | `{}`; the device reports the set again. |
+| `live_install_device` | `dir?` (default: Live's User Library) | `{dir, files}`; writes `Rhythmic Bridge Link.amxd` and `rb_link.js`. |
+| `audio_inputs` | — | `[{name, channels, sample_rate, is_default}]` |
+| `capture_open` | `device?` (name; null = default), `first_channel?` (0-based), `ring_seconds?` (120) | `live_status`; records that channel pair into a ring. |
+| `capture_close` | — | `live_status` |
+| `sample_start` | `track, seconds (4–120), label?` | `live_status`; counts from now. |
+| `sample_cancel` | — | `live_status` |
+| `sample_finish` (job) | `early?` | `track_info`. The recording becomes the track (named by `label`), is analysed whole and the plan is recomposed. Without `early`, an error until `seconds` are in. |
 | `clean_caches` | — | removed paths |

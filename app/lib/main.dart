@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import 'app_shell.dart';
 import 'engine/engine.dart';
+import 'engine/live_controller.dart';
 import 'engine/transport_clock.dart';
 import 'theme.dart';
 
@@ -23,6 +24,7 @@ class RhythmicBridgeApp extends StatelessWidget {
     return MultiProvider(
       providers: [
         ChangeNotifierProvider<EngineController>(create: (_) => EngineController()..init()),
+        ChangeNotifierProvider<LiveController>(create: (ctx) => LiveController(ctx.read<EngineController>())),
         ProxyProvider<EngineController, TransportClock>(
           create: (ctx) => TransportClock(() => ctx.read<EngineController>().engineAddress),
           update: (_, _, clock) => clock!,

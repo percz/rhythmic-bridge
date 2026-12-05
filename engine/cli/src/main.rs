@@ -134,6 +134,12 @@ enum Cmd {
         #[arg(long = "loop")]
         looped: bool,
     },
+    /// Write the "Rhythmic Bridge Link" Max for Live device and its script
+    /// (default: Live's User Library, Presets/Audio Effects/Max Audio Effect).
+    LiveDevice {
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
 }
 
 fn main() {
@@ -198,6 +204,14 @@ fn main() {
             Ok(())
         }
         Cmd::Play { file, looped } => play(&file, looped),
+        Cmd::LiveDevice { out } => match out.or_else(rb_live::device::default_install_dir) {
+            None => Err("no --out folder and no home folder".to_string().into()),
+            Some(dir) => rb_live::device::install(&dir).map(|files| {
+                for f in files {
+                    println!("wrote {}", f.display());
+                }
+            }).map_err(Into::into),
+        },
     };
     if let Err(e) = result {
         eprintln!("error: {e}");

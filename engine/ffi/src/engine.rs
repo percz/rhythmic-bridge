@@ -10,6 +10,8 @@ use std::sync::Arc;
 /// One source track.
 pub struct TrackState {
     pub path: Option<String>,
+    /// What to call a track that has no file (sampled from Live's audio).
+    pub label: Option<String>,
     pub is_demo: bool,
     /// Native rate, as loaded or generated.
     pub buffer: Arc<AudioBuffer>,
@@ -20,7 +22,7 @@ pub struct TrackState {
 
 impl TrackState {
     pub fn new(buffer: AudioBuffer, path: Option<String>, is_demo: bool) -> TrackState {
-        TrackState { path, is_demo, buffer: Arc::new(buffer), render: None, analysis: None }
+        TrackState { path, label: None, is_demo, buffer: Arc::new(buffer), render: None, analysis: None }
     }
     pub fn duration(&self) -> f64 {
         self.buffer.duration_seconds()
@@ -34,6 +36,18 @@ pub struct DemoState {
     pub bpm_b: f64,
     pub seconds: f64,
     pub mode: String,
+}
+
+/// A track being sampled from the audio input.
+#[derive(Clone, Debug)]
+pub struct Sampling {
+    pub track: TrackId,
+    /// `Capture::frames_written` when sampling started.
+    pub start_frame: u64,
+    /// Seconds wanted.
+    pub seconds: f64,
+    /// Where it comes from (the Live track and clip), for the track's name.
+    pub label: String,
 }
 
 /// The whole engine. Lives in an `Arc<Mutex<_>>`; long work runs on job
@@ -56,6 +70,11 @@ pub struct Engine {
     /// MIDI channel 1..=16 and one note per lane.
     pub midi_channel: u8,
     pub midi_notes: [u8; rb_transition::LANE_COUNT],
+    /// Link to Ableton Live (None = off).
+    pub live: Option<rb_live::LiveLink>,
+    /// Audio input for sampling a playing track (None = closed).
+    pub capture: Option<rb_audio::Capture>,
+    pub sampling: Option<Sampling>,
 }
 
 pub fn idx(track: TrackId) -> usize {
@@ -85,6 +104,9 @@ impl Engine {
             midi: None,
             midi_channel: 10,
             midi_notes: rb_transition::DEFAULT_LANE_NOTES,
+            live: None,
+            capture: None,
+            sampling: None,
         }
     }
 

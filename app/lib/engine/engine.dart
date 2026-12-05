@@ -172,6 +172,20 @@ class EngineController extends ChangeNotifier {
     }
   }
 
+  /// A plain command, for helpers such as the Live link (throws [EngineException]).
+  Future<dynamic> command(Map<String, dynamic> req, {bool background = false}) => _call(req, background: background);
+
+  /// A possibly long command shown in the status bar; null on failure.
+  Future<dynamic> runJob(Map<String, dynamic> req, String label) => _run(req, label);
+
+  /// Re-reads tracks, analyses, plan and candidates after a track changed.
+  Future<void> refreshAll() => _refreshAll();
+
+  void logLine(String s) {
+    _logLine(s);
+    notifyListeners();
+  }
+
   void _logLine(String s) {
     log.add(s);
     if (log.length > 200) log.removeAt(0);
