@@ -1,0 +1,933 @@
+//! User-editable configuration of a transition: timeline, morph, the two
+//! bridge voices, counter-rhythm mode, parameter locks and export settings.
+//! All structs use `#[serde(default)]` so a partial JSON document is valid.
+
+use crate::curve::Curve;
+use crate::envelope::Envelope;
+use crate::error::{RbError, RbResult};
+use crate::types::{Pattern, Region, TrackId};
+use serde::{Deserialize, Serialize};
+
+// ---------------------------------------------------------------------------
+// Timeline
+// ---------------------------------------------------------------------------
+
+/// See `docs/ARCHITECTURE.md` §2. Stage times are relative to the transition
+/// start (`pre_roll` on the audition timeline).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TimelineConfig {
+    /// Seconds of Track A alone before the transition starts.
+    pub pre_roll: f64,
+    /// Transition duration D.
+    pub duration: f64,
+    /// Seconds of Track B alone after the transition ends.
+    pub post_roll: f64,
+    /// Seconds into Track A where the transition starts; `None` = `A.duration − duration`.
+    pub a_transition_time: Option<f64>,
+    /// Seconds into Track B that play when B launches.
+    pub b_start_time: f64,
+    /// When Track B starts, relative to the transition start.
+    pub b_launch: f64,
+    pub morph_start: f64,
+    pub morph_end: f64,
+    /// Outgoing analysis region in Track A time; `None` = auto.
+    pub analysis_region_a: Option<Region>,
+    /// Incoming analysis region in Track B time; `None` = auto.
+    pub analysis_region_b: Option<Region>,
+    /// Audition-only gain envelope for Track A (times relative to transition start).
+    pub gain_a: Envelope,
+    /// Audition-only gain envelope for Track B (times relative to transition start).
+    pub gain_b: Envelope,
+    /// Number of stages for stepped morphs and stage markers.
+    pub stages: u32,
+}
+
+impl Default for TimelineConfig {
+    fn default() -> Self {
+        TimelineConfig {
+            pre_roll: 8.0,
+            duration: 16.0,
+            post_roll: 8.0,
+            a_transition_time: None,
+            b_start_time: 0.0,
+            b_launch: 12.0,
+            morph_start: 5.0,
+            morph_end: 12.0,
+            analysis_region_a: None,
+            analysis_region_b: None,
+            gain_a: Envelope::new(&[(0.0, 1.0), (6.0, 1.0), (12.0, 0.35), (14.0, 0.0)]),
+            gain_b: Envelope::new(&[(12.0, 0.6), (14.0, 1.0)]),
+            stages: 5,
+        }
+    }
+}
+
+impl TimelineConfig {
+    pub fn transition_start(&self) -> f64 {
+        self.pre_roll
+    }
+
+    pub fn transition_end(&self) -> f64 {
+        self.pre_roll + self.duration
+    }
+
+    pub fn total_duration(&self) -> f64 {
+        self.pre_roll + self.duration + self.post_roll
+    }
+
+    /// Convert a transition-relative time to the audition timeline.
+    pub fn abs(&self, relative: f64) -> f64 {
+        self.pre_roll + relative
+    }
+
+    pub fn morph_window_abs(&self) -> (f64, f64) {
+        (self.abs(self.morph_start), self.abs(self.morph_end))
+    }
+
+    pub fn b_launch_abs(&self) -> f64 {
+        self.abs(self.b_launch)
+    }
+
+    /// Track A time where the transition starts, given the track length.
+    pub fn a_transition_time(&self, track_a_len: Option<f64>) -> f64 {
+        match (self.a_transition_time, track_a_len) {
+            (Some(t), _) => t.max(0.0),
+            (None, Some(len)) => (len - self.duration).max(0.0),
+            (None, None) => 0.0,
+        }
+    }
+
+    /// Track A time that corresponds to audition timeline t = 0 (may be negative).
+    pub fn a_time_at_timeline_zero(&self, track_a_len: Option<f64>) -> f64 {
+        self.a_transition_time(track_a_len) - self.pre_roll
+    }
+
+    /// Map a Track A time to the audition timeline.
+    pub fn a_to_timeline(&self, a_time: f64, track_a_len: Option<f64>) -> f64 {
+        a_time - self.a_time_at_timeline_zero(track_a_len)
+    }
+
+    /// Map a Track B time to the audition timeline.
+    pub fn b_to_timeline(&self, b_time: f64) -> f64 {
+        self.b_launch_abs() + (b_time - self.b_start_time)
+    }
+
+    /// Default outgoing analysis region in Track A time.
+    pub fn analysis_region_a(&self, track_a_len: Option<f64>) -> Region {
+        if let Some(r) = self.analysis_region_a {
+            return match track_a_len {
+                Some(len) => r.clamp_to(len),
+                None => r,
+            };
+        }
+        let t = self.a_transition_time(track_a_len);
+        let r = Region::new(t - 24.0, t + 8.0);
+        match track_a_len {
+            Some(len) => r.clamp_to(len),
+            None => Region::new(r.start.max(0.0), r.end),
+        }
+    }
+
+    /// Default incoming analysis region in Track B time.
+    pub fn analysis_region_b(&self, track_b_len: Option<f64>) -> Region {
+        if let Some(r) = self.analysis_region_b {
+            return match track_b_len {
+                Some(len) => r.clamp_to(len),
+                None => r,
+            };
+        }
+        let r = Region::new(self.b_start_time, self.b_start_time + 32.0);
+        match track_b_len {
+            Some(len) => r.clamp_to(len),
+            None => r,
+        }
+    }
+
+    pub fn validate(&self) -> RbResult<()> {
+        for (name, v) in [("pre_roll", self.pre_roll), ("duration", self.duration), ("post_roll", self.post_roll)] {
+            if !v.is_finite() || v < 0.0 {
+                return Err(RbError::invalid(format!("timeline.{name} must be a non-negative number")));
+            }
+        }
+        if self.duration <= 0.0 {
+            return Err(RbError::invalid("timeline.duration must be positive"));
+        }
+        if !(self.morph_start.is_finite() && self.morph_end.is_finite()) || self.morph_end < self.morph_start {
+            return Err(RbError::invalid("timeline.morph_end must be >= morph_start"));
+        }
+        if self.morph_start < 0.0 || self.morph_end > self.duration + 1e-9 {
+            return Err(RbError::invalid("morph window must lie inside the transition"));
+        }
+        if !self.b_launch.is_finite() || self.b_launch < 0.0 || self.b_launch > self.duration + 1e-9 {
+            return Err(RbError::invalid("timeline.b_launch must lie inside the transition"));
+        }
+        Ok(())
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Morph
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MorphConfig {
+    pub curve: Curve,
+    /// Minimum step count N (brief: 16).
+    pub min_steps: u32,
+    /// Beats in the virtual bar used for K (brief: 4).
+    pub bar_beats: f64,
+    /// Add a tiny phase correction so the final cycles land on Track B pulses.
+    pub end_phase_correction: bool,
+}
+
+impl Default for MorphConfig {
+    fn default() -> Self {
+        MorphConfig { curve: Curve::Linear, min_steps: 16, bar_beats: 4.0, end_phase_correction: true }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Rhythm specification
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EuclidParams {
+    pub pulses: u32,
+    pub steps: u32,
+    pub rotation: i32,
+}
+
+impl Default for EuclidParams {
+    fn default() -> Self {
+        EuclidParams { pulses: 5, steps: 16, rotation: 0 }
+    }
+}
+
+/// How a voice's pattern is produced at each cycle.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum RhythmSpec {
+    /// K and N from the morph formula (section 11).
+    AutoEuclidean,
+    /// Fixed Euclidean pattern; the cycle duration still follows the frequency.
+    FixedEuclidean { pulses: u32, steps: u32, rotation: i32 },
+    /// Interpolate K, N and rotation between two explicit patterns by progress.
+    EuclideanMorph { start: EuclidParams, end: EuclidParams },
+    /// Onset pattern extracted from the selected component of one track.
+    Extracted { track: TrackId, steps: u32 },
+    /// Evenly spaced pulses at the morph frequency (N = K).
+    Straight,
+    /// `per_beat` pulses per virtual beat (3 = triplets); N = K.
+    Subdivision { per_beat: u32 },
+    /// `pulses` in `steps` steps spanning `beats` virtual beats.
+    Polymetric { pulses: u32, steps: u32, beats: f64 },
+    /// The voice's `custom_pattern`.
+    Custom,
+}
+
+impl Default for RhythmSpec {
+    fn default() -> Self {
+        RhythmSpec::AutoEuclidean
+    }
+}
+
+impl RhythmSpec {
+    pub const NAMES: [&'static str; 8] =
+        ["auto_euclidean", "fixed_euclidean", "euclidean_morph", "extracted", "straight", "subdivision", "polymetric", "custom"];
+
+    pub fn name(&self) -> &'static str {
+        match self {
+            RhythmSpec::AutoEuclidean => "auto_euclidean",
+            RhythmSpec::FixedEuclidean { .. } => "fixed_euclidean",
+            RhythmSpec::EuclideanMorph { .. } => "euclidean_morph",
+            RhythmSpec::Extracted { .. } => "extracted",
+            RhythmSpec::Straight => "straight",
+            RhythmSpec::Subdivision { .. } => "subdivision",
+            RhythmSpec::Polymetric { .. } => "polymetric",
+            RhythmSpec::Custom => "custom",
+        }
+    }
+}
+
+/// Which detected components (or explicit frequencies) drive a voice.
+/// Explicit frequencies override component lookups.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct RhythmSource {
+    pub component_a: Option<String>,
+    pub component_b: Option<String>,
+    pub frequency_a: Option<f64>,
+    pub frequency_b: Option<f64>,
+}
+
+// ---------------------------------------------------------------------------
+// Instruments and pitch
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InstrumentKind {
+    Triangle,
+    Sine,
+    NoisePerc,
+    FmMetallic,
+    HiHat,
+    Click,
+}
+
+impl Default for InstrumentKind {
+    fn default() -> Self {
+        InstrumentKind::Triangle
+    }
+}
+
+impl InstrumentKind {
+    pub const ALL: [InstrumentKind; 6] = [
+        InstrumentKind::Triangle,
+        InstrumentKind::Sine,
+        InstrumentKind::NoisePerc,
+        InstrumentKind::FmMetallic,
+        InstrumentKind::HiHat,
+        InstrumentKind::Click,
+    ];
+    pub fn label(&self) -> &'static str {
+        match self {
+            InstrumentKind::Triangle => "Triangle synth",
+            InstrumentKind::Sine => "Sine synth",
+            InstrumentKind::NoisePerc => "Filtered noise percussion",
+            InstrumentKind::FmMetallic => "Metallic FM percussion",
+            InstrumentKind::HiHat => "Hi-hat",
+            InstrumentKind::Click => "Click",
+        }
+    }
+    pub fn is_pitched(&self) -> bool {
+        matches!(self, InstrumentKind::Triangle | InstrumentKind::Sine | InstrumentKind::FmMetallic)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct InstrumentSpec {
+    pub kind: InstrumentKind,
+    pub attack_ms: f64,
+    pub decay_ms: f64,
+    /// Sustain level 0..1 (held for the note duration).
+    pub sustain: f64,
+    pub release_ms: f64,
+    /// Filter cutoff for noise/hat instruments (Hz).
+    pub filter_hz: f64,
+    pub resonance: f64,
+    pub fm_ratio: f64,
+    pub fm_index: f64,
+    /// Reverb wet amount 0..1 (0 = off).
+    pub reverb: f64,
+    /// Pitch envelope depth in semitones (drops to 0 over the decay).
+    pub pitch_env: f64,
+}
+
+impl Default for InstrumentSpec {
+    fn default() -> Self {
+        InstrumentSpec::triangle()
+    }
+}
+
+impl InstrumentSpec {
+    pub fn triangle() -> Self {
+        InstrumentSpec {
+            kind: InstrumentKind::Triangle,
+            attack_ms: 2.0,
+            decay_ms: 80.0,
+            sustain: 0.0,
+            release_ms: 30.0,
+            filter_hz: 8_000.0,
+            resonance: 0.2,
+            fm_ratio: 1.0,
+            fm_index: 0.0,
+            reverb: 0.12,
+            pitch_env: 0.0,
+        }
+    }
+    pub fn sine() -> Self {
+        InstrumentSpec { kind: InstrumentKind::Sine, ..InstrumentSpec::triangle() }
+    }
+    pub fn hi_hat() -> Self {
+        InstrumentSpec {
+            kind: InstrumentKind::HiHat,
+            attack_ms: 0.5,
+            decay_ms: 60.0,
+            sustain: 0.0,
+            release_ms: 20.0,
+            filter_hz: 7_000.0,
+            resonance: 0.3,
+            fm_ratio: 1.0,
+            fm_index: 0.0,
+            reverb: 0.05,
+            pitch_env: 0.0,
+        }
+    }
+    pub fn noise_perc() -> Self {
+        InstrumentSpec { kind: InstrumentKind::NoisePerc, decay_ms: 90.0, filter_hz: 2_500.0, resonance: 0.6, ..InstrumentSpec::hi_hat() }
+    }
+    pub fn fm_metallic() -> Self {
+        InstrumentSpec { kind: InstrumentKind::FmMetallic, decay_ms: 120.0, fm_ratio: 3.37, fm_index: 4.0, reverb: 0.1, ..InstrumentSpec::hi_hat() }
+    }
+    pub fn click() -> Self {
+        InstrumentSpec { kind: InstrumentKind::Click, attack_ms: 0.2, decay_ms: 12.0, release_ms: 5.0, filter_hz: 4_000.0, reverb: 0.0, ..InstrumentSpec::hi_hat() }
+    }
+    pub fn for_kind(kind: InstrumentKind) -> Self {
+        match kind {
+            InstrumentKind::Triangle => Self::triangle(),
+            InstrumentKind::Sine => Self::sine(),
+            InstrumentKind::NoisePerc => Self::noise_perc(),
+            InstrumentKind::FmMetallic => Self::fm_metallic(),
+            InstrumentKind::HiHat => Self::hi_hat(),
+            InstrumentKind::Click => Self::click(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ArpPattern {
+    Up,
+    Down,
+    UpDown,
+    Random,
+}
+
+impl Default for ArpPattern {
+    fn default() -> Self {
+        ArpPattern::Up
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum PitchSpec {
+    Fixed { note: u8 },
+    Arpeggio { root: u8, scale: String, octaves: u32, pattern: ArpPattern },
+    /// Unpitched; `note` is only used for MIDI export (e.g. 36 kick, 42 hat).
+    Percussion { note: u8 },
+}
+
+impl Default for PitchSpec {
+    fn default() -> Self {
+        PitchSpec::Fixed { note: 69 }
+    }
+}
+
+impl PitchSpec {
+    pub fn base_note(&self) -> u8 {
+        match self {
+            PitchSpec::Fixed { note } => *note,
+            PitchSpec::Arpeggio { root, .. } => *root,
+            PitchSpec::Percussion { note } => *note,
+        }
+    }
+}
+
+/// Supported scale names for arpeggios and suggestions.
+pub const SCALES: [(&str, &[u8]); 8] = [
+    ("major", &[0, 2, 4, 5, 7, 9, 11]),
+    ("minor", &[0, 2, 3, 5, 7, 8, 10]),
+    ("dorian", &[0, 2, 3, 5, 7, 9, 10]),
+    ("mixolydian", &[0, 2, 4, 5, 7, 9, 10]),
+    ("pentatonic_major", &[0, 2, 4, 7, 9]),
+    ("pentatonic_minor", &[0, 3, 5, 7, 10]),
+    ("whole_tone", &[0, 2, 4, 6, 8, 10]),
+    ("chromatic", &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
+];
+
+pub fn scale_intervals(name: &str) -> Option<&'static [u8]> {
+    SCALES.iter().find(|(n, _)| *n == name).map(|(_, i)| *i)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum NoteLength {
+    /// Fraction of the step duration (0..1].
+    Fraction { value: f64 },
+    Seconds { value: f64 },
+}
+
+impl Default for NoteLength {
+    fn default() -> Self {
+        NoteLength::Fraction { value: 0.5 }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AccentMode {
+    None,
+    /// Accent the first pulse of each cycle.
+    CycleStart,
+    /// Accent pulses that fall on virtual beats.
+    Beats,
+    /// Accent every other pulse.
+    Alternate,
+}
+
+impl Default for AccentMode {
+    fn default() -> Self {
+        AccentMode::CycleStart
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Voices
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct VoiceConfig {
+    pub enabled: bool,
+    pub mute: bool,
+    pub solo: bool,
+    pub label: String,
+    pub rhythm: RhythmSpec,
+    pub source: RhythmSource,
+    pub instrument: InstrumentSpec,
+    pub pitch: PitchSpec,
+    pub gain_db: f64,
+    /// −1 (left) .. +1 (right).
+    pub pan: f64,
+    /// Base velocity 1..127.
+    pub velocity: u8,
+    /// Lowest velocity used for soft steps.
+    pub velocity_min: u8,
+    /// 0..1: how much an accent raises velocity towards 127.
+    pub accent_strength: f64,
+    pub accent_mode: AccentMode,
+    pub note_length: NoteLength,
+    /// 0..1: delays odd steps by `swing · step / 2`.
+    pub swing: f64,
+    /// Deterministic timing jitter, standard deviation in ms.
+    pub timing_variation_ms: f64,
+    /// Entrance / exit, relative to the transition start.
+    pub entrance: f64,
+    pub exit: f64,
+    pub fade_in: f64,
+    pub fade_out: f64,
+    /// Extra phase offset in cycles (0..1) added to the start phase.
+    pub phase_offset: f64,
+    /// Align cycle 0 to the nearest Track A pulse.
+    pub auto_phase: bool,
+    /// Extra rotation applied to every generated pattern.
+    pub rotation: i32,
+    pub steps_override: Option<u32>,
+    pub pulses_override: Option<u32>,
+    pub custom_pattern: Option<Pattern>,
+    pub midi_channel: u8,
+}
+
+impl Default for VoiceConfig {
+    fn default() -> Self {
+        VoiceConfig::primary_default()
+    }
+}
+
+impl VoiceConfig {
+    pub fn primary_default() -> Self {
+        VoiceConfig {
+            enabled: true,
+            mute: false,
+            solo: false,
+            label: "Primary".into(),
+            rhythm: RhythmSpec::AutoEuclidean,
+            source: RhythmSource::default(),
+            instrument: InstrumentSpec::triangle(),
+            pitch: PitchSpec::Fixed { note: 69 },
+            gain_db: -6.0,
+            pan: -0.2,
+            velocity: 100,
+            velocity_min: 70,
+            accent_strength: 0.6,
+            accent_mode: AccentMode::CycleStart,
+            note_length: NoteLength::Fraction { value: 0.5 },
+            swing: 0.0,
+            timing_variation_ms: 0.0,
+            entrance: 0.0,
+            exit: 16.0,
+            fade_in: 0.5,
+            fade_out: 3.0,
+            phase_offset: 0.0,
+            auto_phase: true,
+            rotation: 0,
+            steps_override: None,
+            pulses_override: None,
+            custom_pattern: None,
+            midi_channel: 0,
+        }
+    }
+
+    pub fn secondary_default() -> Self {
+        VoiceConfig {
+            label: "Counter".into(),
+            instrument: InstrumentSpec::hi_hat(),
+            pitch: PitchSpec::Percussion { note: 42 },
+            gain_db: -10.0,
+            pan: 0.3,
+            velocity: 90,
+            velocity_min: 60,
+            accent_mode: AccentMode::Alternate,
+            entrance: 3.0,
+            exit: 15.5,
+            fade_in: 1.0,
+            fade_out: 3.0,
+            midi_channel: 1,
+            ..VoiceConfig::primary_default()
+        }
+    }
+
+    pub fn validate(&self, name: &str) -> RbResult<()> {
+        if !(self.entrance.is_finite() && self.exit.is_finite()) || self.exit < self.entrance {
+            return Err(RbError::invalid(format!("{name}: exit must be >= entrance")));
+        }
+        if !(-1.0..=1.0).contains(&self.pan) {
+            return Err(RbError::invalid(format!("{name}: pan must be within -1..1")));
+        }
+        if !(0.0..=1.0).contains(&self.swing) {
+            return Err(RbError::invalid(format!("{name}: swing must be within 0..1")));
+        }
+        if self.velocity == 0 || self.velocity > 127 {
+            return Err(RbError::invalid(format!("{name}: velocity must be 1..127")));
+        }
+        if let RhythmSpec::FixedEuclidean { pulses, steps, .. } = &self.rhythm {
+            if *steps == 0 || pulses > steps {
+                return Err(RbError::invalid(format!("{name}: pulses must be between 0 and steps")));
+            }
+        }
+        Ok(())
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Counter rhythm
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Ratio {
+    pub num: u32,
+    pub den: u32,
+}
+
+impl Default for Ratio {
+    fn default() -> Self {
+        Ratio { num: 2, den: 3 }
+    }
+}
+
+impl Ratio {
+    pub const PRESETS: [(&'static str, Ratio); 5] = [
+        ("1:3", Ratio { num: 1, den: 3 }),
+        ("1:2", Ratio { num: 1, den: 2 }),
+        ("2:3", Ratio { num: 2, den: 3 }),
+        ("3:4", Ratio { num: 3, den: 4 }),
+        ("1:1", Ratio { num: 1, den: 1 }),
+    ];
+    pub fn new(num: u32, den: u32) -> Self {
+        Ratio { num, den: den.max(1) }
+    }
+    pub fn value(&self) -> f64 {
+        self.num as f64 / self.den.max(1) as f64
+    }
+    pub fn label(&self) -> String {
+        format!("{}:{}", self.num, self.den)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum CounterConfig {
+    /// Secondary shares the primary's grid: `K2 = max(1, round(K1 · ratio))`, rotated.
+    Locked { ratio: Ratio, rotation: i32 },
+    /// Secondary has its own clock, components/frequencies and rhythm spec
+    /// (`secondary.rhythm`, `secondary.source`). `frequency_ratio` optionally
+    /// derives its frequencies from the primary's by an exact fraction.
+    Independent { frequency_ratio: Option<Ratio> },
+}
+
+impl Default for CounterConfig {
+    fn default() -> Self {
+        CounterConfig::Locked { ratio: Ratio::default(), rotation: 2 }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Locks
+// ---------------------------------------------------------------------------
+
+/// Parameters the artist has locked; regeneration keeps them unchanged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct Locks {
+    pub pulses: bool,
+    pub steps: bool,
+    pub rotation: bool,
+    pub counter_ratio: bool,
+    pub primary: bool,
+    pub secondary: bool,
+    pub instruments: bool,
+    pub duration: bool,
+    pub curve: bool,
+    pub components: bool,
+}
+
+// ---------------------------------------------------------------------------
+// Transition config
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TransitionConfig {
+    pub name: String,
+    pub bpm_a: f64,
+    pub bpm_b: f64,
+    pub timeline: TimelineConfig,
+    pub morph: MorphConfig,
+    pub primary: VoiceConfig,
+    pub secondary: VoiceConfig,
+    pub counter: CounterConfig,
+    pub locks: Locks,
+    pub seed: u64,
+}
+
+impl Default for TransitionConfig {
+    fn default() -> Self {
+        TransitionConfig::demo(120.0, 170.0)
+    }
+}
+
+impl TransitionConfig {
+    /// The brief's synthetic demonstration defaults. Frequencies are left to
+    /// the composer (selected components / subdivisions) unless overridden.
+    pub fn demo(bpm_a: f64, bpm_b: f64) -> Self {
+        TransitionConfig {
+            name: format!("{bpm_a:.0} → {bpm_b:.0} BPM bridge"),
+            bpm_a,
+            bpm_b,
+            timeline: TimelineConfig::default(),
+            morph: MorphConfig::default(),
+            primary: VoiceConfig::primary_default(),
+            secondary: VoiceConfig::secondary_default(),
+            counter: CounterConfig::default(),
+            locks: Locks::default(),
+            seed: 1,
+        }
+    }
+
+    pub fn validate(&self) -> RbResult<()> {
+        if !(self.bpm_a.is_finite() && self.bpm_a > 0.0 && self.bpm_b.is_finite() && self.bpm_b > 0.0) {
+            return Err(RbError::invalid("bpm_a and bpm_b must be positive"));
+        }
+        self.timeline.validate()?;
+        self.primary.validate("primary")?;
+        self.secondary.validate("secondary")?;
+        if self.morph.min_steps == 0 || self.morph.min_steps > 128 {
+            return Err(RbError::invalid("morph.min_steps must be 1..128"));
+        }
+        if !(self.morph.bar_beats > 0.0) {
+            return Err(RbError::invalid("morph.bar_beats must be positive"));
+        }
+        Ok(())
+    }
+
+    pub fn voice(&self, id: crate::types::VoiceId) -> Option<&VoiceConfig> {
+        match id {
+            crate::types::VoiceId::Primary => Some(&self.primary),
+            crate::types::VoiceId::Secondary => Some(&self.secondary),
+            _ => None,
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Export and audition
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExportOrigin {
+    /// Stem/MIDI t = 0 is the transition start (Track A time `a_transition_time`).
+    TransitionStart,
+    /// Stem/MIDI t = 0 is the start of the audition pre-roll.
+    AuditionStart,
+}
+
+impl Default for ExportOrigin {
+    fn default() -> Self {
+        ExportOrigin::TransitionStart
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Default)]
+pub struct TempoPoint {
+    /// Seconds from the export origin.
+    pub time: f64,
+    pub bpm: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum MidiTimingMode {
+    /// Whole bridge encoded against one host BPM (`None` = Track A's BPM).
+    FixedHostTempo { bpm: Option<f64> },
+    /// Event times converted through the intended host tempo changes
+    /// (`None` = linear ramp A→B over the morph window).
+    TempoMap { points: Option<Vec<TempoPoint>> },
+    /// No MIDI timing conversion is meaningful; use the rendered stems with Warp off.
+    AbsoluteAudio,
+}
+
+impl Default for MidiTimingMode {
+    fn default() -> Self {
+        MidiTimingMode::FixedHostTempo { bpm: None }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ExportConfig {
+    pub sample_rate: u32,
+    pub bits: u16,
+    pub origin: ExportOrigin,
+    /// Also write `Audition_Mix.wav` (contains source audio; clearly separate).
+    pub include_audition_mix: bool,
+    pub midi_mode: MidiTimingMode,
+    pub ppqn: u16,
+    pub strudel: bool,
+    /// Also write the combined multitrack MIDI file.
+    pub combined_midi: bool,
+}
+
+impl Default for ExportConfig {
+    fn default() -> Self {
+        ExportConfig {
+            sample_rate: 48_000,
+            bits: 24,
+            origin: ExportOrigin::TransitionStart,
+            include_audition_mix: false,
+            midi_mode: MidiTimingMode::FixedHostTempo { bpm: None },
+            ppqn: 960,
+            strudel: true,
+            combined_midi: true,
+        }
+    }
+}
+
+/// What the audition player renders.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MixMode {
+    TrackA,
+    TrackB,
+    Crossfade,
+    Primary,
+    Secondary,
+    Bridge,
+    Full,
+}
+
+impl Default for MixMode {
+    fn default() -> Self {
+        MixMode::Full
+    }
+}
+
+impl MixMode {
+    pub const ALL: [MixMode; 7] =
+        [MixMode::TrackA, MixMode::TrackB, MixMode::Crossfade, MixMode::Primary, MixMode::Secondary, MixMode::Bridge, MixMode::Full];
+    pub fn label(&self) -> &'static str {
+        match self {
+            MixMode::TrackA => "Track A alone",
+            MixMode::TrackB => "Track B alone",
+            MixMode::Crossfade => "Conventional crossfade",
+            MixMode::Primary => "Primary bridge alone",
+            MixMode::Secondary => "Secondary bridge alone",
+            MixMode::Bridge => "Combined bridge",
+            MixMode::Full => "Complete transition",
+        }
+    }
+    pub fn name(&self) -> &'static str {
+        match self {
+            MixMode::TrackA => "track_a",
+            MixMode::TrackB => "track_b",
+            MixMode::Crossfade => "crossfade",
+            MixMode::Primary => "primary",
+            MixMode::Secondary => "secondary",
+            MixMode::Bridge => "bridge",
+            MixMode::Full => "full",
+        }
+    }
+    pub fn from_name(n: &str) -> Option<MixMode> {
+        MixMode::ALL.iter().copied().find(|m| m.name() == n)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_validate() {
+        let c = TransitionConfig::default();
+        c.validate().unwrap();
+        assert_eq!(c.timeline.total_duration(), 32.0);
+        assert_eq!(c.timeline.transition_start(), 8.0);
+        assert_eq!(c.timeline.morph_window_abs(), (13.0, 20.0));
+        assert_eq!(c.timeline.b_launch_abs(), 20.0);
+    }
+
+    #[test]
+    fn invalid_configs_are_rejected() {
+        let mut c = TransitionConfig::default();
+        c.timeline.morph_end = 3.0;
+        assert!(c.validate().is_err());
+        let mut c = TransitionConfig::default();
+        c.primary.rhythm = RhythmSpec::FixedEuclidean { pulses: 9, steps: 8, rotation: 0 };
+        assert!(c.validate().is_err());
+        let mut c = TransitionConfig::default();
+        c.bpm_b = 0.0;
+        assert!(c.validate().is_err());
+    }
+
+    #[test]
+    fn track_time_mapping() {
+        let t = TimelineConfig::default();
+        // Track A of 100 s: transition starts at 84 s, timeline 0 is A time 76 s.
+        assert_eq!(t.a_transition_time(Some(100.0)), 84.0);
+        assert_eq!(t.a_to_timeline(84.0, Some(100.0)), 8.0);
+        assert_eq!(t.b_to_timeline(0.0), 20.0);
+        let ra = t.analysis_region_a(Some(100.0));
+        assert_eq!((ra.start, ra.end), (60.0, 92.0));
+        let rb = t.analysis_region_b(Some(10.0));
+        assert_eq!((rb.start, rb.end), (0.0, 10.0));
+        // Short track A: transition time clamps at 0.
+        assert_eq!(t.a_transition_time(Some(5.0)), 0.0);
+    }
+
+    #[test]
+    fn partial_json_fills_defaults() {
+        let c: TransitionConfig = serde_json::from_str(r#"{"bpm_b": 145, "primary": {"gain_db": -3}}"#).unwrap();
+        assert_eq!(c.bpm_a, 120.0);
+        assert_eq!(c.bpm_b, 145.0);
+        assert_eq!(c.primary.gain_db, -3.0);
+        assert_eq!(c.primary.velocity, 100);
+        let json = serde_json::to_string(&c).unwrap();
+        let back: TransitionConfig = serde_json::from_str(&json).unwrap();
+        assert_eq!(c, back);
+    }
+
+    #[test]
+    fn counter_ratio_values() {
+        assert!((Ratio::default().value() - 2.0 / 3.0).abs() < 1e-12);
+        assert_eq!(Ratio::new(3, 0).den, 1);
+        assert_eq!(MixMode::from_name("bridge"), Some(MixMode::Bridge));
+        assert!(scale_intervals("minor").is_some());
+    }
+}

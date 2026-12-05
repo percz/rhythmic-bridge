@@ -1,0 +1,14 @@
+[package]
+name = "rb-audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+rb-core.workspace = true
+hound.workspace = true
+rubato.workspace = true
+symphonia.workspace = true
+cpal.workspace = true
+thiserror.workspace = true
+serde.workspace = true

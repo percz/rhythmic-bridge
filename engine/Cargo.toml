@@ -1,0 +1,52 @@
+[workspace]
+resolver = "2"
+members = [
+    "core",
+    "rhythm",
+    "sequencer",
+    "synthesis",
+    "audio",
+    "analysis",
+    "transition",
+    "export",
+    "ffi",
+    "cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+rb-core = { path = "core" }
+rb-rhythm = { path = "rhythm" }
+rb-sequencer = { path = "sequencer" }
+rb-synthesis = { path = "synthesis" }
+rb-audio = { path = "audio" }
+rb-analysis = { path = "analysis" }
+rb-transition = { path = "transition" }
+rb-export = { path = "export" }
+
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+hound = "3.5"
+rustfft = "6.4"
+realfft = "3.5"
+rubato = "0.16"
+symphonia = { version = "0.5", default-features = false, features = ["wav", "pcm", "aiff", "flac", "mp3"] }
+midly = "0.5"
+cpal = "0.15"
+rayon = "1"
+clap = { version = "4", features = ["derive"] }
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+opt-level = 3
+debug = false
