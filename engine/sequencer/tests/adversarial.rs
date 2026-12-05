@@ -67,7 +67,6 @@ fn counter_request(cfg: &VoiceConfig) -> CounterScheduleRequest {
 /// (K = 9), whose steps are not a whole number of pulses away from the next
 /// cycle start.
 #[test]
-#[ignore = "open finding from the interrupted review: end-phase correction for arbitrary anchors; see docs/HANDOFF.md"]
 fn end_correction_aligns_the_final_cycles_for_any_anchor() {
     let mut straddling_intermediate = 0;
     for step in 0..40 {
@@ -328,7 +327,6 @@ fn continuity_check_detects_missing_and_duplicated_steps() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "open finding from the interrupted review: unsorted or NaN align_start; see docs/HANDOFF.md"]
 fn start_alignment_edge_cases() {
     let start = |align: Vec<f64>| {
         let mut req = demo_grid();

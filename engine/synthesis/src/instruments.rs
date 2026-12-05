@@ -21,10 +21,10 @@ pub const DEFAULT_FM_RATIO: f64 = 3.37;
 pub const MAX_FM_INDEX: f64 = 20.0;
 /// High-pass applied to the metallic FM percussion (Hz).
 pub const FM_HIGHPASS_HZ: f64 = 800.0;
-/// Base frequency of the six hi-hat square waves (Hz).
-pub const HIHAT_BASE_HZ: f64 = 40.0;
-/// TR-808 style frequency ratios of the hi-hat square waves.
-pub const HIHAT_RATIOS: [f64; 6] = [1.0, 1.342, 1.2312, 1.6532, 1.9465, 2.3465];
+/// Frequencies of the six hi-hat square waves (Hz): the TR-808 metal bank.
+pub const HIHAT_FREQS_HZ: [f64; 6] = [205.3, 304.4, 369.6, 522.7, 540.0, 800.0];
+/// Share of white noise mixed with the square-wave metal bank.
+pub const HIHAT_NOISE_MIX: f32 = 0.35;
 /// A hi-hat note longer than this (seconds) is played as an open hat.
 pub const OPEN_HAT_GATE_SECONDS: f64 = 0.12;
 /// Decay multiplier for open hats.
@@ -111,7 +111,7 @@ pub fn synth_one_shot(spec: &InstrumentSpec, note: u8, gate_seconds: f64, sample
             v
         }
         InstrumentKind::HiHat => {
-            let mut v = hihat_squares(n, sr);
+            let mut v = hihat_squares(n, sr, seed);
             Biquad::highpass(sample_rate, spec.filter_hz, FRAC_1_SQRT_2).process_buffer(&mut v);
             Biquad::highpass(sample_rate, spec.filter_hz, FRAC_1_SQRT_2).process_buffer(&mut v);
             level_hihat(&mut v, sr);
@@ -230,8 +230,9 @@ fn level_hihat(v: &mut [f32], sr: f64) {
     }
 }
 
-fn hihat_squares(n: usize, sr: f64) -> Vec<f32> {
-    let inc: Vec<f64> = HIHAT_RATIOS.iter().map(|r| HIHAT_BASE_HZ * r / sr).collect();
+fn hihat_squares(n: usize, sr: f64, seed: u64) -> Vec<f32> {
+    let mut rng = Rng::new(seed ^ 0x4841_5448);
+    let inc: Vec<f64> = HIHAT_FREQS_HZ.iter().map(|f| f / sr).collect();
     let mut ph = [0.0f64; 6];
     for (i, p) in ph.iter_mut().enumerate() {
         // Phase that reaches its next edge (0.5 going low, 1.0 going high)
@@ -248,7 +249,8 @@ fn hihat_squares(n: usize, sr: f64) -> Vec<f32> {
             *p += i;
             *p -= p.floor();
         }
-        out.push(sum / 6.0);
+        let noise = rng.next_f32() * 2.0 - 1.0;
+        out.push((1.0 - HIHAT_NOISE_MIX) * sum / 6.0 + HIHAT_NOISE_MIX * noise);
     }
     out
 }

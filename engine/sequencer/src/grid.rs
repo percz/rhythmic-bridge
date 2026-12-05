@@ -135,7 +135,8 @@ pub fn build_grid(req: &GridRequest) -> RbResult<Grid> {
     // Anchor of cycle 0.
     let mut t0 = g0;
     if cfg.auto_phase {
-        if let Some(&p) = req.align_start.iter().filter(|p| p.is_finite()).find(|&&p| p >= g0 - 1e-9) {
+        let earliest = req.align_start.iter().copied().filter(|p| p.is_finite() && *p >= g0 - 1e-9).fold(None, |m: Option<f64>, p| Some(m.map_or(p, |m| m.min(p))));
+        if let Some(p) = earliest {
             let max_wait = clock.state_at(g0).cycle_duration;
             if p - g0 <= max_wait {
                 t0 = p.max(g0);
@@ -206,15 +207,14 @@ pub fn build_grid(req: &GridRequest) -> RbResult<Grid> {
     // End-phase correction: a smooth warp of at most half a pulse.
     let mut delta = 0.0;
     if req.end_phase_correction && m1 > m0 {
-        let first_after = cycles.iter().find_map(|c| {
-            c.info
-                .pattern
-                .steps
-                .iter()
-                .enumerate()
-                .find(|(i, s)| s.active && c.step_times[*i] >= m1 - 1e-9)
-                .map(|(i, _)| c.step_times[i])
-        });
+        // Reference: the first active step of the first cycle that starts at or
+        // after the morph end. Its pattern is the final one, so aligning it puts
+        // the whole post-morph lattice on Track B's grid (a straddling cycle
+        // with an intermediate pattern would not).
+        let first_after = cycles
+            .iter()
+            .filter(|c| c.info.start >= m1 - 1e-9)
+            .find_map(|c| c.info.pattern.steps.iter().position(|s| s.active).map(|i| c.step_times[i]));
         let nearest = first_after.and_then(|te| {
             req.align_end
                 .iter()

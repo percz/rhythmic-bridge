@@ -437,7 +437,7 @@ fn mute_solo_and_empty_voices() {
 /// noise itself has (peak-normalising each hit used to add ±2 dB at random).
 #[test]
 fn noise_instrument_level_does_not_depend_on_the_seed() {
-    for (kind, max_ratio) in [(InstrumentKind::NoisePerc, 1.45f32), (InstrumentKind::Click, 1.2), (InstrumentKind::HiHat, 1.0001)] {
+    for (kind, max_ratio) in [(InstrumentKind::NoisePerc, 1.45f32), (InstrumentKind::Click, 1.2), (InstrumentKind::HiHat, 1.15)] {
         let spec = InstrumentSpec::for_kind(kind);
         let energies: Vec<f32> = (0..40u64)
             .map(|seed| synth_one_shot(&spec, 69, 0.05, SR, seed * 7919 + 1).iter().map(|v| v * v).sum::<f32>().sqrt())

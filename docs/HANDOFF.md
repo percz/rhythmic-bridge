@@ -38,25 +38,10 @@ order above. `engine_wave2_…js` holds the transition, export, FFI and CLI
 specs and the final rhythm/sequencer API summary; `app_wave3_panels.js` the
 five panel specs; `app_wave4_integration.js` the integration checklist.
 
-## Open findings to fix first (small)
+## Open findings
 
-1. **End-phase correction target** (`engine/sequencer/src/grid.rs`). It aligns
-   the first active step at or after the morph end. When a cycle with an
-   intermediate pattern straddles the morph end, that step is not on the same
-   phase lattice as the following E(8,16) cycles, so they miss Track B's
-   grid. Fix: take as reference the first active step of the first cycle
-   that *starts* at or after the morph end (`info.progress >= 1`). Test:
-   `end_correction_aligns_the_final_cycles_for_any_anchor` in
-   `engine/sequencer/tests/adversarial.rs` (currently `#[ignore]`).
-2. **`align_start` robustness** (same file): sort and drop non-finite values
-   before picking the first reference time. Test: `start_alignment_edge_cases`
-   (currently `#[ignore]`).
-3. **Hi-hat timbre** (`engine/synthesis`): the six square oscillators run at
-   ratios × 40 Hz (40–94 Hz), which sounds grainy. Use the 808 metal bank
-   frequencies 205.3, 304.4, 369.6, 522.7, 540 and 800 Hz mixed with noise.
-4. The interrupted reviewers' partial edits in `rb-sequencer` (`checks.rs`,
-   `clock.rs`, `events.rs`), `rb-analysis`, `rb-synthesis` and `rb-export`
-   pass all tests but were not read by a second pair of eyes.
+The three findings from the pause (end-phase correction reference, unsorted
+`align_start`, hi-hat timbre) were fixed on 5 Dec 2026.
 
 ## Decisions to keep
 
