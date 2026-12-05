@@ -6,9 +6,9 @@ license.workspace = true
 
 [dependencies]
 rb-core.workspace = true
-rb-audio.workspace = true
 rustfft.workspace = true
 realfft.workspace = true
+rubato.workspace = true
 rayon.workspace = true
 serde.workspace = true
 thiserror.workspace = true

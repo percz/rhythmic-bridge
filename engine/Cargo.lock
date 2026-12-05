@@ -793,9 +793,9 @@ name = "rb-analysis"
 version = "0.1.0"
 dependencies = [
  "rayon",
- "rb-audio",
  "rb-core",
  "realfft",
+ "rubato",
  "rustfft",
  "serde",
  "thiserror 2.0.21",
@@ -847,8 +847,6 @@ dependencies = [
  "hound",
  "midly",
  "rb-core",
- "rb-synthesis",
- "rb-transition",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -895,7 +893,6 @@ version = "0.1.0"
 dependencies = [
  "rayon",
  "rb-core",
- "rb-rhythm",
  "serde",
  "thiserror 2.0.21",
 ]

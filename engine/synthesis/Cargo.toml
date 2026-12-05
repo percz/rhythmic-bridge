@@ -6,7 +6,6 @@ license.workspace = true
 
 [dependencies]
 rb-core.workspace = true
-rb-rhythm.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 rayon.workspace = true
