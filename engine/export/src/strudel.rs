@@ -1,7 +1,7 @@
 //! Strudel (<https://strudel.cc>) code generation.
 //!
 //! The snippet sets `setcps(1)` so one Strudel cycle is one second, then
-//! builds every bridge voice as a `timeCat` whose weights are seconds: the
+//! builds every bridge voice as a `stepcat` (alias `timeCat`) whose weights are seconds: the
 //! voice's leading silence, then one segment per cycle (`euclidRot(k, n, r)`
 //! for Euclidean cycles, `struct("x*k")` for straight ones and an explicit
 //! `struct("x ~ x ...")` otherwise), with silence for any gap between cycles.
@@ -27,7 +27,7 @@
 //! Bjorklund pattern is written out explicitly.
 
 use rb_core::{
-    db_to_gain, scale_intervals, ArpPattern, CycleInfo, Pattern, PatternKind, PitchSpec, TransitionPlan,
+    db_to_gain, CycleInfo, Pattern, PatternKind, PitchSpec, TransitionPlan,
     VoiceConfig, VoiceEvents, VoiceId, ENGINE_VERSION,
 };
 use serde::{Deserialize, Serialize};
@@ -81,34 +81,10 @@ pub fn note_name(midi: u8) -> String {
 
 /// Bjorklund's algorithm: `pulses` onsets spread as evenly as possible over
 /// `steps` steps, starting with an onset (E(3,8) = `x..x..x.`). Used to
-/// recognise Euclidean cycles; `rb-rhythm` owns the production version.
+/// recognise Euclidean cycles. Delegates to `rb-rhythm`, whose recursion is
+/// identical to Strudel's `bjorklund` in `euclid.mjs`.
 pub(crate) fn bjorklund(pulses: u32, steps: u32) -> Vec<bool> {
-    let n = steps as usize;
-    let k = (pulses as usize).min(n);
-    if n == 0 {
-        return Vec::new();
-    }
-    if k == 0 || k == n {
-        return vec![k == n; n];
-    }
-    let mut ones: Vec<Vec<bool>> = (0..k).map(|_| vec![true]).collect();
-    let mut zeros: Vec<Vec<bool>> = (0..n - k).map(|_| vec![false]).collect();
-    while zeros.len() > 1 {
-        let m = ones.len().min(zeros.len());
-        let rest_zeros = zeros.split_off(m);
-        let rest_ones = ones.split_off(m);
-        let merged: Vec<Vec<bool>> = ones
-            .into_iter()
-            .zip(zeros)
-            .map(|(mut a, b)| {
-                a.extend(b);
-                a
-            })
-            .collect();
-        ones = merged;
-        zeros = if rest_ones.is_empty() { rest_zeros } else { rest_ones };
-    }
-    ones.into_iter().chain(zeros).flatten().collect()
+    rb_rhythm::bjorklund(pulses.min(steps), steps).unwrap_or_default()
 }
 
 /// The smallest rotation `r` (steps to the right, i.e. later) for which the
@@ -224,8 +200,11 @@ fn push_rest(segments: &mut Vec<Segment>, cursor: &mut f64, until: f64, origin: 
 /// voice's entrance..exit window), and steps that start before the origin
 /// (or before the end of the previous segment) are dropped, so every segment
 /// stays on its real time.
-fn cycle_segments(events: &VoiceEvents, sound: &str, origin: f64) -> Vec<Segment> {
+fn cycle_segments(events: &VoiceEvents, sound: &str, origin: f64, per_hit_notes: bool) -> Vec<Segment> {
     let played = played_steps(events);
+    // Per-hit note names for arpeggios: one token per step.
+    let notes: Option<BTreeMap<(u32, u32), u8>> =
+        (per_hit_notes && played.is_some()).then(|| events.events.iter().map(|e| ((e.cycle, e.step), e.note)).collect());
     let mut cycles: Vec<&CycleInfo> = events
         .cycles
         .iter()
@@ -263,7 +242,15 @@ fn cycle_segments(events: &VoiceEvents, sound: &str, origin: f64) -> Vec<Segment
         }
         let start = c.start + first as f64 * step;
         push_rest(&mut segments, &mut cursor, start, origin);
-        let expr = if first == 0 && !masked {
+        let expr = if let Some(nm) = notes.as_ref() {
+            let tokens: Vec<String> = (first..n)
+                .map(|i| match (sounding[i], nm.get(&(c.index, i as u32))) {
+                    (true, Some(&note)) => note_name(note),
+                    _ => "~".to_string(),
+                })
+                .collect();
+            format!("note(\"{}\").s(\"{}\")", tokens.join(" "), js_string(sound))
+        } else if first == 0 && !masked {
             pattern_expr(&c.pattern, sound)
         } else {
             pattern_expr(&Pattern::from_bools(kept, PatternKind::Custom), sound)
@@ -317,42 +304,23 @@ fn event_segments(events: &VoiceEvents, sound: &str, origin: f64) -> Vec<Segment
     segments
 }
 
-fn arpeggio_notes(root: u8, scale: &str, octaves: u32, pattern: ArpPattern) -> Vec<u8> {
-    let intervals = scale_intervals(scale).unwrap_or(&[0, 2, 4, 5, 7, 9, 11]);
-    let mut up: Vec<u8> = Vec::new();
-    for octave in 0..octaves.clamp(1, 8) {
-        for &i in intervals {
-            let n = u32::from(root) + 12 * octave + u32::from(i);
-            if n <= 127 {
-                up.push(n as u8);
-            }
-        }
-    }
-    if up.is_empty() {
-        up.push(root);
-    }
-    match pattern {
-        ArpPattern::Up | ArpPattern::Random => up,
-        ArpPattern::Down => up.into_iter().rev().collect(),
-        ArpPattern::UpDown => {
-            let mut v = up.clone();
-            v.extend(up.iter().rev().skip(1).take(up.len().saturating_sub(2)).copied());
-            v
-        }
-    }
-}
-
 fn note_modifier(cfg: &VoiceConfig) -> Option<String> {
     if !cfg.instrument.kind.is_pitched() {
         return None;
     }
     match &cfg.pitch {
         PitchSpec::Fixed { note } => Some(format!(".note(\"{}\")", note_name(*note))),
-        PitchSpec::Arpeggio { root, scale, octaves, pattern } => {
-            let names: Vec<String> = arpeggio_notes(*root, scale, *octaves, *pattern).into_iter().map(note_name).collect();
-            Some(format!(".note(\"<{}>\")", names.join(" ")))
-        }
+        // Arpeggios are written per hit inside each cycle (see `cycle_segments`).
+        PitchSpec::Arpeggio { .. } => None,
         PitchSpec::Percussion { .. } => None,
+    }
+}
+
+/// Append trailing silence so the segments add up to `total` seconds.
+fn pad_to(segments: &mut Vec<Segment>, total: f64) {
+    let sum: f64 = segments.iter().map(|s| s.weight).sum();
+    if !segments.is_empty() && total - sum > 1e-6 {
+        push_segment(segments, total - sum, "silence".to_string(), "rest until the end of the export".to_string());
     }
 }
 
@@ -364,7 +332,7 @@ fn write_block(out: &mut String, var: &str, title: &str, segments: &[Segment], m
     }
     let total: f64 = round_weight(segments.iter().map(|s| s.weight).sum());
     let _ = writeln!(out, "// {title}: {} segments, {total:.3} s", segments.len());
-    let _ = writeln!(out, "const {var} = timeCat(");
+    let _ = writeln!(out, "const {var} = stepcat(");
     for (i, s) in segments.iter().enumerate() {
         let comma = if i + 1 < segments.len() { "," } else { "" };
         let _ = writeln!(out, "  [{:.6}, {}]{comma} // {}", s.weight, s.expr, comment_text(&s.comment));
@@ -383,6 +351,8 @@ fn write_block(out: &mut String, var: &str, title: &str, segments: &[Segment], m
 /// structure; the result is plain text and never fails.
 pub fn strudel_code(plan: &TransitionPlan, opts: &StrudelOptions) -> String {
     let origin = plan.transition_start;
+    // Every layer lasts exactly the export length so stacked voices stay aligned.
+    let export_len = (plan.total_duration - origin).max(0.0);
     let cfg = &plan.config;
     let mut out = String::new();
     let _ = writeln!(out, "// Generated by Rhythmic Bridge v{ENGINE_VERSION} — \"{}\"", comment_text(&cfg.name));
@@ -396,7 +366,7 @@ pub fn strudel_code(plan: &TransitionPlan, opts: &StrudelOptions) -> String {
         "// Time 0 is the transition start (audition timeline {origin:.3} s); Track B launches at {:.3} s.",
         cfg.timeline.b_launch
     );
-    let _ = writeln!(out, "// Each voice is a timeCat of its cycles weighted in seconds, slowed to its real length.");
+    let _ = writeln!(out, "// Each voice is a stepcat of its cycles weighted in seconds, slowed to its real length.");
     let _ = writeln!(out, "// Paste into https://strudel.cc and press play.");
     let _ = writeln!(out, "setcps(1) // one cycle = one second");
     if opts.use_samples {
@@ -423,16 +393,19 @@ pub fn strudel_code(plan: &TransitionPlan, opts: &StrudelOptions) -> String {
             continue;
         }
         let sound = if opts.use_samples { sample } else { synth_sound };
-        let segments = if events.cycles.is_empty() {
+        let per_hit = vcfg.instrument.kind.is_pitched() && matches!(vcfg.pitch, PitchSpec::Arpeggio { .. });
+        let mut segments = if events.cycles.is_empty() {
             event_segments(events, sound, origin)
         } else {
-            cycle_segments(events, sound, origin)
+            cycle_segments(events, sound, origin, per_hit)
         };
+        pad_to(&mut segments, export_len);
         let mut modifiers = Vec::new();
         if let Some(note) = note_modifier(vcfg) {
             modifiers.push(note);
         }
         modifiers.push(format!(".gain({:.3})", db_to_gain(vcfg.gain_db)));
+        modifiers.push(format!(".pan({:.2})", ((vcfg.pan.clamp(-1.0, 1.0) + 1.0) / 2.0)));
         if !opts.use_samples && SYNTH_SOUNDS.contains(&sound) {
             modifiers.push(".decay(0.08).sustain(0)".to_string());
         }
@@ -453,7 +426,8 @@ pub fn strudel_code(plan: &TransitionPlan, opts: &StrudelOptions) -> String {
             if events.events.is_empty() {
                 continue;
             }
-            let segments = event_segments(events, click, origin);
+            let mut segments = event_segments(events, click, origin);
+            pad_to(&mut segments, export_len);
             let title = format!("{} (click representation of the selected source rhythm)", id.label());
             write_block(&mut out, var, &title, &segments, &[".gain(0.3)".to_string()]);
             layers.push(var);
@@ -471,11 +445,11 @@ pub fn strudel_code(plan: &TransitionPlan, opts: &StrudelOptions) -> String {
 mod tests {
     use super::*;
     use crate::testutil::{synthetic_plan, FREQ_B, ORIGIN};
-    use rb_core::{InstrumentSpec, NoteEvent, Step};
+    use rb_core::{ArpPattern, InstrumentSpec, NoteEvent, Step};
 
-    /// Weights of the `const <var> = timeCat(` block.
+    /// Weights of the `const <var> = stepcat(` block.
     fn weights(code: &str, var: &str) -> Vec<f64> {
-        let start = code.find(&format!("const {var} = timeCat(")).unwrap();
+        let start = code.find(&format!("const {var} = stepcat(")).unwrap();
         code[start..]
             .lines()
             .skip(1)
@@ -485,7 +459,7 @@ mod tests {
     }
 
     fn slow_value(code: &str, var: &str) -> f64 {
-        let start = code.find(&format!("const {var} = timeCat(")).unwrap();
+        let start = code.find(&format!("const {var} = stepcat(")).unwrap();
         let block = &code[start..];
         let at = block.find(".slow(").unwrap() + 6;
         block[at..].split(')').next().unwrap().parse().unwrap()
@@ -496,7 +470,7 @@ mod tests {
         let plan = synthetic_plan();
         let code = strudel_code(&plan, &StrudelOptions::default());
         assert!(code.contains("setcps(1)"));
-        assert!(code.contains("timeCat"));
+        assert!(code.contains("stepcat("));
         assert!(code.contains("euclidRot(12, 16, 0)"));
         assert!(code.contains("euclidRot(8, 16, 0)"));
         assert!(code.contains("s(\"triangle\")"));
@@ -507,20 +481,23 @@ mod tests {
         assert!(code.contains("stack(primary, counter)"));
         assert!(!code.contains("samples("));
         // Primary: cycle 0 (2 s from the origin), a 10 s rest, cycle 1 (8/5.667 s).
+        // Every layer lasts the export length so stacked voices stay aligned.
+        let export_len = plan.total_duration - ORIGIN;
         let w = weights(&code, "primary");
-        assert_eq!(w.len(), 3);
+        assert_eq!(w.len(), 4);
         assert!((w[0] - 2.0).abs() < 1e-6);
         assert!((w[1] - 10.0).abs() < 1e-6);
-        let real = 20.0 + 8.0 / FREQ_B - ORIGIN;
+        assert!((w[2] - 8.0 / FREQ_B).abs() < 1e-5);
         let total: f64 = w.iter().sum();
-        assert!((total - real).abs() < 1e-3, "{total} vs {real}");
+        assert!((total - export_len).abs() < 1e-5, "{total} vs {export_len}");
         assert!((slow_value(&code, "primary") - total).abs() < 2e-6);
-        // Counter: 3 s of silence then one 2 s cycle.
+        // Counter: 3 s of silence, one 2 s cycle, then silence to the end.
         let w = weights(&code, "counter");
-        assert_eq!(w.len(), 2);
+        assert_eq!(w.len(), 3);
         assert!((w[0] - 3.0).abs() < 1e-6);
         assert!((w[1] - 2.0).abs() < 1e-6);
-        assert!((slow_value(&code, "counter") - 5.0).abs() < 1e-6);
+        assert!((w.iter().sum::<f64>() - export_len).abs() < 1e-5);
+        assert!((slow_value(&code, "counter") - export_len).abs() < 2e-5);
         assert!(!code.contains(".note(\"f#2\")"));
     }
 
@@ -547,7 +524,8 @@ mod tests {
         let code = strudel_code(&plan, &opts);
         assert!(code.contains("stack(primary, counter, sourceA)"));
         let w = weights(&code, "sourceA");
-        assert_eq!(w, vec![1.0, 0.5, 0.5, 0.5, 0.1]);
+        assert_eq!(&w[..5], &[1.0, 0.5, 0.5, 0.5, 0.1]);
+        assert!((w.iter().sum::<f64>() - (plan.total_duration - plan.transition_start)).abs() < 1e-5);
     }
 
     #[test]
@@ -596,9 +574,9 @@ mod tests {
         plan.config.primary.pitch =
             PitchSpec::Arpeggio { root: 57, scale: "pentatonic_minor".into(), octaves: 1, pattern: ArpPattern::UpDown };
         let code = strudel_code(&plan, &StrudelOptions::default());
-        assert!(code.contains(".note(\"<a3 c4 d4 e4 g4 e4 d4 c4>\")"), "{code}");
-        // The arpeggio is applied after the slow-down so it keeps advancing.
-        assert!(code.find(".slow(").unwrap() < code.find(".note(").unwrap());
+        // Arpeggios are written per hit from the events' notes, one token per step.
+        assert!(code.contains("note(\"a4 "), "{code}");
+        assert!(!code.contains(".note(\"<"), "{code}");
         plan.config.primary.instrument = InstrumentSpec::click();
         let code = strudel_code(&plan, &StrudelOptions::default());
         assert!(!code.contains(".note("));

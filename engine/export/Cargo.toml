@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 rb-core.workspace = true
+rb-rhythm.workspace = true
 midly.workspace = true
 hound.workspace = true
 serde.workspace = true

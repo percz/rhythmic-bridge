@@ -82,7 +82,7 @@ fn plan_with(primary: VoiceEvents, secondary: Option<VoiceEvents>) -> Transition
 
 /// `(weight, expression)` of every segment of `const <var> = timeCat(`.
 fn segments(code: &str, var: &str) -> Vec<(f64, String)> {
-    let start = code.find(&format!("const {var} = timeCat(")).unwrap_or_else(|| panic!("no {var} block in:\n{code}"));
+    let start = code.find(&format!("const {var} = stepcat(")).unwrap_or_else(|| panic!("no {var} block in:\n{code}"));
     code[start..]
         .lines()
         .skip(1)
@@ -97,7 +97,7 @@ fn segments(code: &str, var: &str) -> Vec<(f64, String)> {
 }
 
 fn slow_value(code: &str, var: &str) -> f64 {
-    let block = &code[code.find(&format!("const {var} = timeCat(")).unwrap()..];
+    let block = &code[code.find(&format!("const {var} = stepcat(")).unwrap()..];
     let at = block.find(".slow(").unwrap() + 6;
     block[at..].split(')').next().unwrap().parse().unwrap()
 }
@@ -232,12 +232,14 @@ fn contiguous_cycles_keep_their_real_durations() {
     let plan = plan_with(VoiceEvents { voice: VoiceId::Primary, events: events.clone(), cycles }, None);
     let code = strudel_code(&plan, &StrudelOptions::default());
     let segs = segments(&code, "primary");
-    assert_eq!(segs.len(), durations.len());
+    // The cycles, then silence padding the layer to the export length.
+    assert_eq!(segs.len(), durations.len() + 1);
     for (i, ((w, expr), d)) in segs.iter().zip(&durations).enumerate() {
         assert!((w - d).abs() < 1e-6);
         assert_eq!(expr, &format!("s(\"triangle\").euclidRot({}, 16, 0)", 12 - i));
     }
-    assert!((slow_value(&code, "primary") - durations.iter().sum::<f64>()).abs() < 1e-5);
+    assert_eq!(segs.last().unwrap().1, "silence");
+    assert!((slow_value(&code, "primary") - (plan.total_duration - plan.transition_start)).abs() < 1e-5);
     assert_times_match(&code, "primary", &events, 8.0);
     assert!(code.contains("setcps(1)"));
 }

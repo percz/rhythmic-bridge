@@ -846,6 +846,7 @@ dependencies = [
  "hound",
  "midly",
  "rb-core",
+ "rb-rhythm",
  "serde",
  "serde_json",
 ]
