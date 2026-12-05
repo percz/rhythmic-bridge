@@ -17,7 +17,9 @@ void main() {
   test('entrances and exits cannot cross', () {
     expect(clampHandle('secondary.exit', 1.0, config), 3.0);
     expect(clampHandle('secondary.entrance', 18.0, config), 15.5);
-    expect(clampHandle('primary.entrance', -2.0, config), 0.0);
+    // Entrances may start in the pre-roll, as early as the audition start.
+    expect(clampHandle('primary.entrance', -2.0, config), -2.0);
+    expect(clampHandle('primary.entrance', -20.0, config), -8.0);
   });
 
   test('morph window and Track B launch stay inside the transition', () {

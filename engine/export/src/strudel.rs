@@ -58,6 +58,8 @@ pub struct StrudelOptions {
     pub secondary_sound: String,
     /// Also emit the Track A / Track B click representations as layers.
     pub include_source_clicks: bool,
+    /// Timeline second that becomes Strudel time 0 (default: the transition start).
+    pub origin_seconds: Option<f64>,
 }
 
 impl Default for StrudelOptions {
@@ -68,6 +70,7 @@ impl Default for StrudelOptions {
             primary_sound: "triangle".to_string(),
             secondary_sound: "hh".to_string(),
             include_source_clicks: false,
+            origin_seconds: None,
         }
     }
 }
@@ -350,7 +353,7 @@ fn write_block(out: &mut String, var: &str, title: &str, segments: &[Segment], m
 /// times relative to `plan.transition_start`. See the module docs for the
 /// structure; the result is plain text and never fails.
 pub fn strudel_code(plan: &TransitionPlan, opts: &StrudelOptions) -> String {
-    let origin = plan.transition_start;
+    let origin = opts.origin_seconds.filter(|o| o.is_finite()).unwrap_or(plan.transition_start);
     // Every layer lasts exactly the export length so stacked voices stay aligned.
     let export_len = (plan.total_duration - origin).max(0.0);
     let cfg = &plan.config;
@@ -363,7 +366,8 @@ pub fn strudel_code(plan: &TransitionPlan, opts: &StrudelOptions) -> String {
     );
     let _ = writeln!(
         out,
-        "// Time 0 is the transition start (audition timeline {origin:.3} s); Track B launches at {:.3} s.",
+        "// Time 0 is audition timeline {origin:.3} s (the transition starts at {:.3} s); Track B launches {:.3} s after the transition start.",
+        plan.transition_start,
         cfg.timeline.b_launch
     );
     let _ = writeln!(out, "// Each voice is a stepcat of its cycles weighted in seconds, slowed to its real length.");

@@ -245,6 +245,24 @@ pub fn export_bundle(
     {
         return Err(RbError::invalid("plan transition_start and total_duration must be finite and non-negative"));
     }
+    // A voice that enters during the pre-roll would be cut by a transition-start
+    // origin, so the export then starts at the audition start instead.
+    let earliest = [plan.primary(), plan.secondary()]
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.events.first())
+        .map(|e| e.time)
+        .fold(f64::INFINITY, f64::min);
+    let mut adjusted = cfg.clone();
+    let mut origin_note = None;
+    if cfg.origin == rb_core::ExportOrigin::TransitionStart && earliest < plan.transition_start - 1e-9 {
+        adjusted.origin = rb_core::ExportOrigin::AuditionStart;
+        origin_note = Some(format!(
+            "a bridge voice starts {:.3} s before the transition, so every file starts at the audition start instead; see place_at_track_a_seconds in the manifest",
+            plan.transition_start - earliest
+        ));
+    }
+    let cfg = &adjusted;
     let origin = export_origin_seconds(plan, cfg);
 
     // Encode the MIDI first: a bad PPQN, tempo or event time is then an error
@@ -302,6 +320,7 @@ pub fn export_bundle(
 
     std::fs::create_dir_all(dir).map_err(|e| io_error(dir, "create directory", &e))?;
     let mut w = Writer { dir, files: Vec::new(), warnings: Vec::new() };
+    w.warnings.extend(origin_note);
     if bridge_frames < start_frame.saturating_add(from_plan) {
         w.warnings.push(format!(
             "the rendered bridge ({:.3} s) is shorter than the plan ({:.3} s); stems are zero-padded",
@@ -358,9 +377,9 @@ pub fn export_bundle(
     w.add(PLAN_JSON, "json", None);
 
     if cfg.strudel {
-        let synth = strudel_code(plan, &StrudelOptions::default());
+        let synth = strudel_code(plan, &StrudelOptions { origin_seconds: Some(origin), ..Default::default() });
         w.write_text(&format!("{STRUDEL_DIR}/{STRUDEL_SYNTH}"), "strudel", &synth)?;
-        let sample_opts = StrudelOptions { use_samples: true, ..Default::default() };
+        let sample_opts = StrudelOptions { use_samples: true, origin_seconds: Some(origin), ..Default::default() };
         let with_samples = strudel_code(plan, &sample_opts);
         w.write_text(&format!("{STRUDEL_DIR}/{STRUDEL_SAMPLES}"), "strudel", &with_samples)?;
         let mut names = Vec::new();

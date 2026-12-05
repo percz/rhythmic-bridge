@@ -155,3 +155,25 @@ fn errors_never_crash() {
         rb_engine_free(n);
     }
 }
+
+#[test]
+fn a_voice_entering_in_the_pre_roll_keeps_its_notes_in_the_export() {
+    let e = E::new();
+    e.cmd(json!({"cmd": "set_demo", "bpm_a": 120, "bpm_b": 170, "mode": "known"}));
+    // Pre-roll is 8 s: entrance −8 is audition time 0.
+    e.cmd(json!({"cmd": "set_config", "config": {"primary": {"entrance": -8.0}}}));
+    let plan = e.cmd(json!({"cmd": "plan"}));
+    let first = plan["voices"][0]["events"][0]["time"].as_f64().unwrap();
+    assert!(first < 0.6, "first primary event at {first}");
+    let dir = std::env::temp_dir().join(format!("rb_ffi_preroll_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let r = e.job(json!({"cmd": "export", "dir": dir.to_str().unwrap()}));
+    assert!(r["warnings"].as_array().unwrap().iter().any(|w| w.as_str().unwrap().contains("audition start")), "{r}");
+    let manifest: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("bridge_manifest.json")).unwrap()).unwrap();
+    assert_eq!(manifest["origin"], "audition_start");
+    let notes = rb_export::parse_midi(&std::fs::read(dir.join("Bridge_01_Primary.mid")).unwrap()).unwrap();
+    let events = plan["voices"][0]["events"].as_array().unwrap();
+    assert_eq!(notes.len(), events.len(), "no notes dropped");
+    assert!((notes[0].on_seconds - first).abs() < 0.001);
+    let _ = std::fs::remove_dir_all(&dir);
+}

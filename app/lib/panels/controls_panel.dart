@@ -363,11 +363,11 @@ class _ControlsPanelState extends State<ControlsPanel> {
       SliderField(
         label: 'Entrance',
         value: _d(v, 'entrance', 0),
-        min: 0,
+        min: handleLimits('$_voice.entrance', e.config).$1,
         max: dur,
         decimals: 2,
         unit: ' s',
-        onChanged: (x) => setV({'entrance': x.clamp(0, _d(v, 'exit', dur))}),
+        onChanged: (x) => setV({'entrance': clampHandle('$_voice.entrance', x, e.config)}),
       ),
       SliderField(
         label: 'Exit',
