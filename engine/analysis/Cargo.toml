@@ -6,9 +6,11 @@ license.workspace = true
 
 [dependencies]
 rb-core.workspace = true
-rustfft.workspace = true
 realfft.workspace = true
+rustfft.workspace = true
 rubato.workspace = true
 rayon.workspace = true
 serde.workspace = true
-thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

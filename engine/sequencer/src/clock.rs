@@ -1,7 +1,21 @@
 //! The master clock of a voice: morph progress, instantaneous frequency and
-//! virtual BPM, and the tabulated phase integral.
+//! virtual BPM, and the tabulated phase integrals.
 
 use rb_core::{MorphSpec, MorphState, PhaseTable};
+
+/// Most intervals a phase table may have. The tables use 1 ms steps for morph
+/// windows of up to 1000 s; longer windows get proportionally coarser steps
+/// (still exact for a linear morph), so no window can exhaust memory.
+const MAX_TABLE_INTERVALS: f64 = 1_000_000.0;
+
+/// Integration step for a morph window of `span` seconds.
+fn table_step(span: f64) -> f64 {
+    if span.is_finite() && span > 0.0 {
+        (span / MAX_TABLE_INTERVALS).max(0.001)
+    } else {
+        0.001
+    }
+}
 
 /// Phase-continuous clock for a frequency that morphs from `freq_a` to
 /// `freq_b` across `morph_window` (absolute timeline seconds).
@@ -9,26 +23,35 @@ use rb_core::{MorphSpec, MorphState, PhaseTable};
 /// The phase is measured in pulses and is zero at the morph start. Before the
 /// window the frequency is constant at the curve's start value, after it at
 /// the end value, so `phase_at` and `time_at_phase` are defined for any time.
+/// The clock integrates the virtual BPM in the same way (`beat_phase_at`,
+/// `time_at_beat_phase`) for rhythms that are defined per virtual beat.
 #[derive(Clone, Debug)]
 pub struct VoiceClock {
     spec: MorphSpec,
     window: (f64, f64),
-    /// `None` when the morph window has no length (an instantaneous switch).
+    /// `∫ f dτ` in pulses. `None` when the morph window has no length (an
+    /// instantaneous switch).
     table: Option<PhaseTable>,
+    /// `∫ bpm / 60 dτ` in virtual beats; present exactly when `table` is.
+    beat_table: Option<PhaseTable>,
 }
 
 impl VoiceClock {
     pub fn new(spec: &MorphSpec, morph_window: (f64, f64)) -> VoiceClock {
         let (s, e) = morph_window;
-        let table = if e > s + 1e-9 && s.is_finite() && e.is_finite() {
-            Some(PhaseTable::build(s, e, 0.001, |t| {
-                let u = ((t - s) / (e - s)).clamp(0.0, 1.0);
-                spec.freq_at_progress(spec.progress(u))
-            }))
+        let span = e - s;
+        let tabulated = s.is_finite() && e.is_finite() && span.is_finite() && span > 1e-9;
+        let table_dt = table_step(span);
+        let progress = |t: f64| spec.progress(((t - s) / span).clamp(0.0, 1.0));
+        let (table, beat_table) = if tabulated {
+            (
+                Some(PhaseTable::build(s, e, table_dt, |t| spec.freq_at_progress(progress(t)))),
+                Some(PhaseTable::build(s, e, table_dt, |t| spec.bpm_at_progress(progress(t)) / 60.0)),
+            )
         } else {
-            None
+            (None, None)
         };
-        VoiceClock { spec: spec.clone(), window: morph_window, table }
+        VoiceClock { spec: spec.clone(), window: morph_window, table, beat_table }
     }
 
     pub fn spec(&self) -> &MorphSpec {
@@ -64,14 +87,18 @@ impl VoiceClock {
         self.spec.bpm_at_progress(self.progress_at(t))
     }
 
+    /// Progress on one side of an instantaneous switch.
+    fn switch_progress(&self, before: bool) -> f64 {
+        self.spec.progress(if before { 0.0 } else { 1.0 })
+    }
+
     /// Master phase in pulses (0 at the morph start, negative before it).
     pub fn phase_at(&self, t: f64) -> f64 {
         match &self.table {
             Some(table) => table.phase_at(t),
             None => {
                 let s = self.window.0;
-                let f = if t < s { self.spec.freq_at_progress(self.spec.progress(0.0)) } else { self.spec.freq_at_progress(self.spec.progress(1.0)) };
-                (t - s) * f
+                (t - s) * self.spec.freq_at_progress(self.switch_progress(t < s))
             }
         }
     }
@@ -82,10 +109,39 @@ impl VoiceClock {
         match &self.table {
             Some(table) => table.time_at_phase(phase),
             None => {
-                let s = self.window.0;
-                let f = if phase < 0.0 { self.spec.freq_at_progress(self.spec.progress(0.0)) } else { self.spec.freq_at_progress(self.spec.progress(1.0)) };
+                let f = self.spec.freq_at_progress(self.switch_progress(phase < 0.0));
                 if f > 0.0 {
-                    Some(s + phase / f)
+                    Some(self.window.0 + phase / f)
+                } else {
+                    None
+                }
+            }
+        }
+    }
+
+    /// Virtual beats since the morph start (negative before it): the integral
+    /// of `bpm(τ) / 60`. Like the master phase it is continuous and strictly
+    /// increasing, so rhythms defined per virtual beat follow the morphing
+    /// BPM without any jump.
+    pub fn beat_phase_at(&self, t: f64) -> f64 {
+        match &self.beat_table {
+            Some(table) => table.phase_at(t),
+            None => {
+                let s = self.window.0;
+                (t - s) * self.spec.bpm_at_progress(self.switch_progress(t < s)) / 60.0
+            }
+        }
+    }
+
+    /// The time at which the virtual beat phase reaches `beats`; `None` if
+    /// the virtual BPM is zero there.
+    pub fn time_at_beat_phase(&self, beats: f64) -> Option<f64> {
+        match &self.beat_table {
+            Some(table) => table.time_at_phase(beats),
+            None => {
+                let bps = self.spec.bpm_at_progress(self.switch_progress(beats < 0.0)) / 60.0;
+                if bps > 0.0 {
+                    Some(self.window.0 + beats / bps)
                 } else {
                     None
                 }

@@ -98,14 +98,19 @@ fn fade_gain(t: f64, window: (f64, f64), fade_in: f64, fade_out: f64) -> f64 {
 /// Emit the events of `voice` for the given cycles (pattern + step times).
 ///
 /// * Swing delays odd steps by `swing · 0.5 · spacing`.
-/// * Timing variation adds a seeded Gaussian offset (std `timing_variation_ms`)
-///   clamped so neighbouring steps can never swap; it is drawn for every
-///   active step, so changing the window does not change the others' timing.
+/// * An active step is played when its (swung) time is inside
+///   `[window.0, window.1)`. A disabled voice emits nothing.
+/// * Timing variation then adds a seeded Gaussian offset (std
+///   `timing_variation_ms`). It only ever moves an event: the offset is
+///   limited to a fraction of the smaller of the two neighbouring step
+///   spacings, so two steps can never swap (not even across a cycle boundary
+///   where the spacing changes), and the result is kept inside the window, so
+///   no seed adds or removes a note. An offset is drawn for every active step
+///   of every cycle, so changing the window does not change the others' timing.
 /// * Velocity: `velocity_min + (velocity − velocity_min) · step.velocity`,
 ///   raised towards 127 by `accent_strength` on accents, multiplied by the
-///   linear fade-in/fade-out gain, clamped to 1..=127.
-/// * Events are emitted only for active steps whose time is inside
-///   `[window.0, window.1)`. A disabled voice emits nothing.
+///   linear fade-in/fade-out gain at the step's (swung) time, clamped to
+///   1..=127.
 pub(crate) fn emit_events(voice: VoiceId, cfg: &VoiceConfig, cycles: &[GridCycle], window: (f64, f64), seed: u64) -> VoiceEvents {
     let (w0, w1) = window;
     let mut out = VoiceEvents::new(voice);
@@ -114,37 +119,54 @@ pub(crate) fn emit_events(voice: VoiceId, cfg: &VoiceConfig, cycles: &[GridCycle
     let mut pitch = PitchSeq::new(&cfg.pitch);
     let swing = if cfg.swing.is_finite() { cfg.swing.clamp(0.0, 1.0) } else { 0.0 };
     let jitter_std = if cfg.timing_variation_ms.is_finite() { cfg.timing_variation_ms.max(0.0) / 1000.0 } else { 0.0 };
+    // With `g` the gap between two neighbouring steps, the earlier one moves
+    // at most `0.5 · swing · g + limit · g` later and the later one at most
+    // `limit · g` earlier, so they stay at least `0.05 · g` apart.
     let jitter_limit = (0.45 * (1.0 - 0.5 * swing)).min(0.4);
     let v_max = cfg.velocity.clamp(1, 127) as f64;
     let v_min = (cfg.velocity_min.clamp(1, 127) as f64).min(v_max);
     let accent_strength = if cfg.accent_strength.is_finite() { cfg.accent_strength.clamp(0.0, 1.0) } else { 0.0 };
 
+    // Spacing of the last step of the previous cycle (the gap in front of
+    // step 0 of the current one).
+    let mut gap_before_cycle: Option<f64> = None;
     for gc in cycles {
         let mut info = gc.info.clone();
         info.voice = voice;
         let n = info.pattern.len();
-        if cfg.enabled && n > 0 && gc.step_times.len() == n + 1 {
+        let well_formed = n > 0 && gc.step_times.len() == n + 1;
+        if cfg.enabled && well_formed {
             for (i, step) in info.pattern.steps.iter().enumerate() {
                 if !step.active {
                     continue;
                 }
                 let spacing = gc.spacing(i);
-                let mut t = gc.step_times[i];
+                let before = if i == 0 { gap_before_cycle.unwrap_or(spacing) } else { gc.spacing(i - 1) };
+                let mut swung = gc.step_times[i];
                 if i % 2 == 1 {
-                    t += swing * 0.5 * spacing;
+                    swung += swing * 0.5 * spacing;
                 }
+                // Drawn before the window test so the stream does not depend on the window.
+                let mut offset = 0.0;
                 if jitter_std > 0.0 {
-                    let limit = jitter_limit * spacing;
-                    t += (time_rng.gaussian() * jitter_std).clamp(-limit, limit);
+                    let limit = jitter_limit * spacing.min(before);
+                    offset = (time_rng.gaussian() * jitter_std).clamp(-limit, limit);
                 }
-                if !(t >= w0 && t < w1) {
+                if !(swung >= w0 && swung < w1) {
                     continue;
                 }
-                let mut v = v_min + (v_max - v_min) * (step.velocity.clamp(0.0, 1.0) as f64);
+                let mut t = swung + offset;
+                if t < w0 {
+                    t = w0;
+                } else if !(t < w1) {
+                    t = swung;
+                }
+                let weight = if step.velocity.is_finite() { step.velocity.clamp(0.0, 1.0) as f64 } else { 1.0 };
+                let mut v = v_min + (v_max - v_min) * weight;
                 if step.accent {
                     v += accent_strength * (127.0 - v);
                 }
-                v *= fade_gain(t, window, cfg.fade_in, cfg.fade_out);
+                v *= fade_gain(swung, window, cfg.fade_in, cfg.fade_out);
                 let duration = match cfg.note_length {
                     NoteLength::Fraction { value } => (if value.is_finite() { value.clamp(0.01, 8.0) } else { 0.5 }) * spacing,
                     NoteLength::Seconds { value } => {
@@ -168,6 +190,7 @@ pub(crate) fn emit_events(voice: VoiceId, cfg: &VoiceConfig, cycles: &[GridCycle
                 });
             }
         }
+        gap_before_cycle = if well_formed { Some(gc.spacing(n - 1)) } else { None };
         out.cycles.push(info);
     }
     out.events.sort_by(|a, b| a.time.partial_cmp(&b.time).unwrap_or(std::cmp::Ordering::Equal));

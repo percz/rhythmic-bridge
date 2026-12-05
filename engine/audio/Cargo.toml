@@ -10,5 +10,4 @@ hound.workspace = true
 rubato.workspace = true
 symphonia.workspace = true
 cpal.workspace = true
-thiserror.workspace = true
 serde.workspace = true
