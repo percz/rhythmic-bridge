@@ -185,7 +185,18 @@ pub fn resolve_source(
     let beat_times_a = match a.and_then(|r| r.bpm.as_ref()) {
         Some(e) if config.bpm_a > 0.0 => {
             let period = 60.0 / config.bpm_a;
-            grid(offset_a + e.beat_phase_seconds, 1.0 / period, -period, total)
+            let mut anchor = offset_a + e.beat_phase_seconds;
+            // The selected component's phase is usually more precise than the
+            // tempo estimate's beat phase: snap the beat grid onto its nearest
+            // pulse so the bridge starts exactly on Track A's rhythm.
+            if let (Some(c), false) = (&comp_a, explicit_a) {
+                let p = c.period_seconds();
+                if p.is_finite() && p > 0.0 && p <= period {
+                    let base = offset_a + c.phase_seconds;
+                    anchor = base + ((anchor - base) / p).round() * p;
+                }
+            }
+            grid(anchor, 1.0 / period, -period, total)
         }
         _ => pulse_times_a.clone(),
     };
@@ -241,8 +252,9 @@ mod tests {
         assert!(r.pulse_times_a.iter().any(|t| (t - 0.25).abs() < 1e-9));
         assert!(r.pulse_times_a.iter().any(|t| (t - 8.25).abs() < 1e-9));
         assert!(r.pulse_times_a.iter().all(|t| ((t - 0.25) / 0.5 - ((t - 0.25) / 0.5).round()).abs() < 1e-9));
-        // Beats at −16 + 0.1 + 0.5 k.
-        assert!(r.beat_times_a.iter().any(|t| (t - 8.1).abs() < 1e-9));
+        // The beat phase (0.1 s) snaps onto the component's nearest pulse (0.25 s).
+        assert!(r.beat_times_a.iter().any(|t| (t - 8.25).abs() < 1e-9));
+        assert!(!r.beat_times_a.iter().any(|t| (t - 8.1).abs() < 1e-9));
         assert!((r.freq_a - 2.0).abs() < 1e-12);
     }
 
