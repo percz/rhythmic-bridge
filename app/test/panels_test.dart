@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rhythmic_bridge/painters/circular_euclid_painter.dart';
 import 'package:rhythmic_bridge/panels/candidates_panel.dart';
+import 'package:rhythmic_bridge/panels/controls_panel.dart';
 import 'package:rhythmic_bridge/panels/rhythm_center_panel.dart';
 import 'package:rhythmic_bridge/panels/source_track_panel.dart';
 import 'package:rhythmic_bridge/panels/transition_timeline_panel.dart';
@@ -66,6 +67,23 @@ void main() {
     await pumpPanel(tester, const SizedBox(width: 1000, height: 250, child: TransitionTimelinePanel()));
     expect(find.text('Morph'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('controls edit the config', (tester) async {
+    final engine = fixtureEngine();
+    await pumpPanel(tester, const SizedBox(width: 320, height: 2600, child: ControlsPanel()), engine: engine, size: const Size(1440, 2700));
+    expect(tester.takeException(), isNull);
+    // Pulses override (+) in automatic mode.
+    await tester.tap(find.byIcon(Icons.add).first);
+    await tester.pump();
+    expect((engine.config['primary'] as Map)['pulses_override'], isNotNull);
+    // Counter ratio preset on the secondary tab.
+    await tester.tap(find.text('Secondary').first);
+    await tester.pump();
+    await tester.tap(find.text('1:2'));
+    await tester.pump();
+    expect((engine.config['counter'] as Map)['ratio'], {'num': 1, 'den': 2});
+    await tester.pump(const Duration(milliseconds: 200));
   });
 
   test('timeline scale maps Track B launch to its x position', () {
