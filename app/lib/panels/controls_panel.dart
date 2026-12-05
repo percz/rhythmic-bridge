@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../engine/engine.dart';
 import '../model/models.dart';
 import '../util/format.dart';
+import '../util/timeline_limits.dart';
 import '../widgets/controls_fields.dart';
 import '../widgets/panel_frame.dart';
 
@@ -357,6 +358,7 @@ class _ControlsPanelState extends State<ControlsPanel> {
 
   List<Widget> _entryExit(EngineController e, Map<String, dynamic> v, void Function(Map<String, dynamic>) setV) {
     final dur = _d(_m(e.config['timeline']), 'duration', 16);
+    final maxExit = handleLimits('$_voice.exit', e.config).$2;
     return [
       SliderField(
         label: 'Entrance',
@@ -371,10 +373,10 @@ class _ControlsPanelState extends State<ControlsPanel> {
         label: 'Exit',
         value: _d(v, 'exit', dur),
         min: 0,
-        max: dur,
+        max: maxExit,
         decimals: 2,
         unit: ' s',
-        onChanged: (x) => setV({'exit': x.clamp(_d(v, 'entrance', 0), dur)}),
+        onChanged: (x) => setV({'exit': clampHandle('$_voice.exit', x, e.config)}),
       ),
       SliderField(
         label: 'Fade in',

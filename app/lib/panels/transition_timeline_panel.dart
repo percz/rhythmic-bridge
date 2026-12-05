@@ -7,6 +7,7 @@ import '../engine/engine.dart';
 import '../engine/transport_clock.dart';
 import '../painters/timeline_painter.dart';
 import '../theme.dart';
+import '../util/timeline_limits.dart';
 import '../widgets/panel_frame.dart';
 
 /// Editable transition timeline. Click the ruler to seek, shift-drag it to
@@ -83,8 +84,7 @@ class _TransitionTimelinePanelState extends State<TransitionTimelinePanel> {
       }
       return;
     }
-    final duration = _num(tl, 'duration', 16);
-    e.setConfigValue([parts[0], parts[1]], rel.clamp(0.0, duration));
+    e.setConfigValue([parts[0], parts[1]], clampHandle(h.id, rel, e.config));
   }
 
   @override

@@ -102,3 +102,17 @@ fn disabled_secondary_and_determinism() {
     let json = serde_json::to_string(&demo(170.0)).unwrap();
     assert!(json.contains("\"freq_a\""));
 }
+
+#[test]
+fn voices_can_play_into_the_post_roll() {
+    let (a, b) = known_demo_analyses(120.0, 170.0, 32.0);
+    let mut cfg = TransitionConfig::default();
+    cfg.primary.exit = 22.0; // transition is 16 s; post-roll adds 8 s
+    cfg.secondary.exit = 21.0;
+    let plan = compose(&cfg, Some(&a), Some(&b), Some(32.0), Some(32.0)).unwrap();
+    let last = |v: &rb_core::VoiceEvents| v.events.last().unwrap().time;
+    assert!(last(plan.primary().unwrap()) > 28.0, "{}", last(plan.primary().unwrap()));
+    assert!(last(plan.secondary().unwrap()) > 27.0);
+    check_continuity(plan.primary().unwrap()).unwrap();
+    check_continuity(plan.secondary().unwrap()).unwrap();
+}
