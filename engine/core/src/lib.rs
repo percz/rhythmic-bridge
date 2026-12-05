@@ -5,6 +5,11 @@
 //! `f32` interleaved, and every public type is serialisable so the Flutter app
 //! and the CLI can exchange it as JSON.
 
+// Negated float comparisons such as `!(x > 0.0)` are deliberate: they are
+// true for NaN, which is how invalid input is rejected without panicking.
+// Explicit `Default` impls are kept where they document the chosen defaults.
+#![allow(clippy::neg_cmp_op_on_partial_ord, clippy::derivable_impls, clippy::field_reassign_with_default)]
+
 pub mod audio;
 pub mod config;
 pub mod curve;
