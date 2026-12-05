@@ -6,6 +6,8 @@ import 'package:rhythmic_bridge/painters/circular_euclid_painter.dart';
 import 'package:rhythmic_bridge/panels/candidates_panel.dart';
 import 'package:rhythmic_bridge/panels/rhythm_center_panel.dart';
 import 'package:rhythmic_bridge/panels/source_track_panel.dart';
+import 'package:rhythmic_bridge/panels/transition_timeline_panel.dart';
+import 'package:rhythmic_bridge/painters/timeline_painter.dart';
 import 'package:rhythmic_bridge/panels/transport_bar.dart';
 
 import 'support/fixtures.dart';
@@ -58,6 +60,18 @@ void main() {
     await tester.pump();
     expect(tester.takeException(), isNull);
     await tester.pump(const Duration(milliseconds: 200)); // let the config debounce fire
+  });
+
+  testWidgets('timeline renders the fixture plan', (tester) async {
+    await pumpPanel(tester, const SizedBox(width: 1000, height: 250, child: TransitionTimelinePanel()));
+    expect(find.text('Morph'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('timeline scale maps Track B launch to its x position', () {
+    const s = TimelineScale(32, 640);
+    expect(s.x(20), closeTo(400, 1e-9));
+    expect(s.t(400), closeTo(20, 1e-9));
   });
 
   test('playhead angle is pi half way through a cycle', () {
