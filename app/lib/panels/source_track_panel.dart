@@ -124,7 +124,7 @@ class _SourceTrackPanelState extends State<SourceTrackPanel> {
             children: [
               Flexible(
                 child: Text(
-                  analysis?.bpm == null ? 'BPM est. —' : 'BPM est. ${analysis!.bpm!.toStringAsFixed(1)}',
+                  analysis?.bpm == null ? 'est. —' : 'est. ${analysis!.bpm!.toStringAsFixed(1)}',
                   style: small,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -285,7 +285,8 @@ class _SourceTrackPanelState extends State<SourceTrackPanel> {
                 InkWell(
                   onTap: () => _select(e, c.id),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 4),
+                    height: 24,
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
                     color:
                         selP == c.id ||
                             (selP == null && drivingHz != null && (c.frequencyHz - drivingHz).abs() < 1e-6 && c.harmonicOf == null)

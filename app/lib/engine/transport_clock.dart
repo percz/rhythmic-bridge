@@ -36,6 +36,12 @@ class TransportClock extends ValueNotifier<TransportState> {
     _ticker ??= vsync.createTicker(_tick)..start();
   }
 
+  /// Release the ticker (the widget that provided it is going away).
+  void detach() {
+    _ticker?.dispose();
+    _ticker = null;
+  }
+
   void setActive(bool active) {
     final t = _ticker;
     if (t == null) return;
@@ -60,7 +66,7 @@ class TransportClock extends ValueNotifier<TransportState> {
 
   @override
   void dispose() {
-    _ticker?.dispose();
+    detach();
     super.dispose();
   }
 }

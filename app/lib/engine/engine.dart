@@ -84,6 +84,9 @@ class EngineController extends ChangeNotifier {
         '${hasAudioDevice ? '' : ' (no audio output device: playback disabled)'}',
       );
       await _refreshAll();
+      // Demo mode is the starting point: generate the 120 → 170 BPM demo when
+      // nothing is loaded yet.
+      if (!trackA.loaded && !trackB.loaded) await setDemo();
     } catch (e) {
       initError = e.toString();
       _logLine('Engine failed to start: $e');

@@ -84,7 +84,7 @@ class RbFfi {
     out.add(p.join(exeDir, 'librb_ffi.dylib'));
     for (final start in [exeDir, Directory.current.path]) {
       var dir = start;
-      for (var i = 0; i < 8; i++) {
+      for (var i = 0; i < 12; i++) {
         for (final profile in ['release', 'debug']) {
           out.add(p.join(dir, 'engine', 'target', profile, 'librb_ffi.dylib'));
         }

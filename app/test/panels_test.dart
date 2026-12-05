@@ -71,7 +71,12 @@ void main() {
 
   testWidgets('controls edit the config', (tester) async {
     final engine = fixtureEngine();
-    await pumpPanel(tester, const SizedBox(width: 320, height: 2600, child: ControlsPanel()), engine: engine, size: const Size(1440, 2700));
+    await pumpPanel(
+      tester,
+      const SizedBox(width: 320, height: 2600, child: ControlsPanel()),
+      engine: engine,
+      size: const Size(1440, 2700),
+    );
     expect(tester.takeException(), isNull);
     // Pulses override (+) in automatic mode.
     await tester.tap(find.byIcon(Icons.add).first);

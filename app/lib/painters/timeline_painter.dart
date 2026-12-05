@@ -64,10 +64,12 @@ class TimelinePainter extends CustomPainter {
     _voice(canvas, s, 2, lh, plan.primary, RbColors.primary, windows.$1);
     _voice(canvas, s, 3, lh, plan.secondary, RbColors.secondary, windows.$2);
     _morph(canvas, s, 4, lh);
-    for (final m in plan.markers.where((m) => m.kind == 'stage')) {
+    // Stage labels alternate between two rows so neighbours never collide.
+    final stages = plan.markers.where((m) => m.kind == 'stage').toList();
+    for (final (i, m) in stages.indexed) {
       final x = s.x(m.time);
       canvas.drawLine(Offset(x, TimelineLanes.ruler), Offset(x, size.height), Paint()..color = RbColors.textFaint.withValues(alpha: 0.5));
-      _text(canvas, m.label, Offset(x + 2, size.height - 11), RbColors.textDim);
+      _text(canvas, m.label, Offset(x + 2, size.height - (i.isEven ? 11 : 22)), RbColors.textDim);
     }
     for (final h in handles) {
       final top = TimelineLanes.top(h.lane, size.height);

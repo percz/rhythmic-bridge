@@ -22,18 +22,22 @@ class AppShell extends StatefulWidget {
 }
 
 class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  TransportClock? _clock;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) context.read<TransportClock>().attach(this);
+      if (!mounted) return;
+      _clock = context.read<TransportClock>()..attach(this);
     });
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _clock?.detach();
     super.dispose();
   }
 

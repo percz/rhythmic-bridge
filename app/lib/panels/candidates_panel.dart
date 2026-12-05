@@ -53,22 +53,20 @@ class CandidatesPanel extends StatelessWidget {
           style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
         ),
       ],
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: ListView(
         children: [
-          Expanded(
-            child: !analysed
-                ? const Center(
-                    child: Text('Analyse both tracks to generate candidates', style: TextStyle(color: RbColors.textFaint, fontSize: 11)),
-                  )
-                : e.candidates.isEmpty
-                ? const Center(
-                    child: Text('Press Generate to propose candidate bridges', style: TextStyle(color: RbColors.textFaint, fontSize: 11)),
-                  )
-                : ListView(
-                    children: [for (final c in e.candidates) _CandidateCard(c: c, selected: c.id == e.selectedCandidateId)],
-                  ),
-          ),
+          if (!analysed)
+            const Padding(
+              padding: EdgeInsets.all(8),
+              child: Text('Analyse both tracks to generate candidates', style: TextStyle(color: RbColors.textFaint, fontSize: 11)),
+            )
+          else if (e.candidates.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(8),
+              child: Text('Press Generate to propose candidate bridges', style: TextStyle(color: RbColors.textFaint, fontSize: 11)),
+            )
+          else
+            for (final c in e.candidates) _CandidateCard(c: c, selected: c.id == e.selectedCandidateId),
           if (e.plan != null) _WhyBox(notes: e.plan!.notes),
           const Divider(height: 8),
           const ExportSection(),
