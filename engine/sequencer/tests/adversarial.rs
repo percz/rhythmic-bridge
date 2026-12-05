@@ -1,3 +1,4 @@
+#![allow(clippy::too_many_arguments)]
 //! Adversarial review tests: edge cases and invariants that the demo tests
 //! in `schedule.rs` do not exercise. Each test documents the defect it guards.
 
