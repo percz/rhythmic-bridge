@@ -40,6 +40,17 @@ pub const PRIMARY_STEM: &str = "Bridge_01_Primary.wav";
 pub const SECONDARY_STEM: &str = "Bridge_02_Counter.wav";
 /// File name of the combined stem.
 pub const COMBINED_STEM: &str = "Bridge_Combined.wav";
+/// Single bridge: the outgoing reference layer.
+pub const OUTGOING_STEM: &str = "Reference_Outgoing.wav";
+/// Single bridge: the incoming reference layer.
+pub const INCOMING_STEM: &str = "Reference_Incoming.wav";
+/// Single bridge: outgoing reference + bridge + incoming reference.
+pub const GENERATED_LAYER: &str = "Generated_Layer.wav";
+
+/// Single bridge: outgoing reference MIDI.
+pub const OUTGOING_MIDI: &str = "Reference_Outgoing.mid";
+/// Single bridge: incoming reference MIDI.
+pub const INCOMING_MIDI: &str = "Reference_Incoming.mid";
 /// File name of the primary voice MIDI file.
 pub const PRIMARY_MIDI: &str = "Bridge_01_Primary.mid";
 /// File name of the secondary voice MIDI file.
@@ -247,9 +258,11 @@ pub fn export_bundle(
     }
     // A voice that enters during the pre-roll would be cut by a transition-start
     // origin, so the export then starts at the audition start instead.
+    let refs = plan.single.is_some().then_some([&plan.source_a, &plan.source_b]);
     let earliest = [plan.primary(), plan.secondary()]
         .into_iter()
         .flatten()
+        .chain(refs.into_iter().flatten())
         .filter_map(|v| v.events.first())
         .map(|e| e.time)
         .fold(f64::INFINITY, f64::min);
@@ -257,8 +270,10 @@ pub fn export_bundle(
     let mut origin_note = None;
     if cfg.origin == rb_core::ExportOrigin::TransitionStart && earliest < plan.transition_start - 1e-9 {
         adjusted.origin = rb_core::ExportOrigin::AuditionStart;
-        origin_note = Some(format!(
-            "a bridge voice starts {:.3} s before the transition, so every file starts at the audition start instead; see place_at_track_a_seconds in the manifest",
+        // The single bridge's references always start with the arrangement,
+        // so that is its normal origin, not a warning.
+        origin_note = plan.single.is_none().then(|| format!(
+            "a generated layer starts {:.3} s before the transition, so every file starts at the audition start instead; see place_at_track_a_seconds in the manifest",
             plan.transition_start - earliest
         ));
     }
@@ -283,7 +298,18 @@ pub fn export_bundle(
                 tick_ms / 2.0
             ));
         }
-        for (id, relative) in [(VoiceId::Primary, PRIMARY_MIDI), (VoiceId::Secondary, SECONDARY_MIDI)] {
+        let single = plan.single.is_some();
+        if single {
+            for (events, vcfg, relative, id) in [
+                (&plan.source_a, &plan.config.single.outgoing, OUTGOING_MIDI, VoiceId::SourceA),
+                (&plan.source_b, &plan.config.single.incoming, INCOMING_MIDI, VoiceId::SourceB),
+            ] {
+                let opts = MidiExportOptions::for_voice(plan, cfg, vcfg, origin);
+                midi_files.push((relative, "midi", Some(id), midi_bytes(events, vcfg, &opts)?));
+            }
+        }
+        let voice_midis: &[(VoiceId, &str)] = if single { &[(VoiceId::Primary, PRIMARY_MIDI)] } else { &[(VoiceId::Primary, PRIMARY_MIDI), (VoiceId::Secondary, SECONDARY_MIDI)] };
+        for &(id, relative) in voice_midis {
             match (plan.voice(id), plan.config.voice(id)) {
                 (Some(events), Some(vcfg)) => {
                     let opts = MidiExportOptions::for_voice(plan, cfg, vcfg, origin);
@@ -332,20 +358,27 @@ pub fn export_bundle(
     let primary = trim(&bridge.primary, start_frame, frames);
     let secondary = trim(&bridge.secondary, start_frame, frames);
     let combined = trim(&bridge.combined, start_frame, frames);
-    let max_diff = combined
-        .data
-        .iter()
-        .zip(primary.data.iter().zip(&secondary.data))
-        .map(|(c, (p, s))| (c - (p + s)).abs())
+    let single = plan.single.is_some();
+    let outgoing = if single { trim(&bridge.outgoing, start_frame, frames) } else { AudioBuffer::new(cfg.sample_rate, 2) };
+    let incoming = if single { trim(&bridge.incoming, start_frame, frames) } else { AudioBuffer::new(cfg.sample_rate, 2) };
+    let at = |b: &AudioBuffer, i: usize| b.data.get(i).copied().unwrap_or(0.0);
+    let max_diff = (0..combined.data.len())
+        .map(|i| (at(&combined, i) - (at(&primary, i) + at(&secondary, i) + at(&outgoing, i) + at(&incoming, i))).abs())
         .fold(0.0f32, f32::max);
     if max_diff > 1e-3 {
         w.warnings.push(format!("the combined stem is not the plain sum of the voice stems (max difference {max_diff:.4})"));
     }
-    for (relative, voice, buf) in [
-        (PRIMARY_STEM, Some(VoiceId::Primary), &primary),
-        (SECONDARY_STEM, Some(VoiceId::Secondary), &secondary),
-        (COMBINED_STEM, None, &combined),
-    ] {
+    let stems: Vec<(&str, Option<VoiceId>, &AudioBuffer)> = if single {
+        vec![
+            (PRIMARY_STEM, Some(VoiceId::Primary), &primary),
+            (OUTGOING_STEM, Some(VoiceId::SourceA), &outgoing),
+            (INCOMING_STEM, Some(VoiceId::SourceB), &incoming),
+            (GENERATED_LAYER, None, &combined),
+        ]
+    } else {
+        vec![(PRIMARY_STEM, Some(VoiceId::Primary), &primary), (SECONDARY_STEM, Some(VoiceId::Secondary), &secondary), (COMBINED_STEM, None, &combined)]
+    };
+    for (relative, voice, buf) in stems {
         let kind = if voice.is_some() { "stem" } else { "combined" };
         let report = w.write_audio(relative, kind, voice, buf, cfg.bits)?;
         w.check_levels(relative, &report, true);
@@ -596,6 +629,7 @@ mod tests {
             primary: AudioBuffer::silent(8_000, 2, 0),
             secondary: AudioBuffer::silent(8_000, 2, 0),
             combined: AudioBuffer::silent(8_000, 2, 0),
+            ..Default::default()
         };
         let report = export_bundle(&empty_plan, &silent, None, &[], &dir, &cfg, None).unwrap();
         assert_eq!(read_wav(&dir.join("Bridge_Combined.wav")).unwrap().frames(), 8_000);

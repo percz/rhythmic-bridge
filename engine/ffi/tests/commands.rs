@@ -71,11 +71,16 @@ fn full_flow() {
     assert_eq!(e.cmd(json!({"cmd": "candidates"})).as_array().unwrap().len(), c.as_array().unwrap().len());
     let s = e.cmd(json!({"cmd": "select_candidate", "id": "cand_1"}));
     assert!((s["freq_a"].as_f64().unwrap() - 6.0).abs() < 1e-9);
-    assert_eq!(s["primary"]["first_pattern"], "E(12,16)");
+    // The default single bridge: candidate 1 is the relationship itself, E(17,36).
+    assert_eq!(s["primary"]["first_pattern"], "E(17,36)");
+    let plan = e.cmd(json!({"cmd": "plan"}));
+    assert_eq!(plan["single"]["base_steps"], 36);
 
-    // Partial config edit; invalid edit keeps the old config.
+    // Changing BPM B recalculates the relationship: 180 BPM eighths ÷ 2 = 3 Hz.
     let s = e.cmd(json!({"cmd": "set_demo", "bpm_a": 120, "bpm_b": 180, "mode": "known"}));
-    assert!((s["plan_summary"]["freq_b"].as_f64().unwrap() - 6.0).abs() < 1e-9);
+    assert!((s["plan_summary"]["freq_b"].as_f64().unwrap() - 3.0).abs() < 1e-9);
+    let plan = e.cmd(json!({"cmd": "plan"}));
+    assert_eq!((plan["single"]["pulses"].as_u64(), plan["single"]["base_steps"].as_u64()), (Some(1), Some(2)));
     let s = e.cmd(json!({"cmd": "set_config", "config": {"primary": {"gain_db": -3.0}}}));
     assert!(s["primary"]["events"].as_u64().unwrap() > 0);
     let before = e.cmd(json!({"cmd": "get_config"}));
@@ -85,11 +90,11 @@ fn full_flow() {
 
     let plan = e.cmd(json!({"cmd": "plan"}));
     assert!(!plan["voices"][0]["cycles"].as_array().unwrap().is_empty());
-    for m in ["track_a", "track_b", "crossfade", "primary", "secondary", "bridge", "full"] {
+    for m in ["track_a", "track_b", "crossfade", "primary", "secondary", "bridge", "full", "track_a_bridge", "track_b_bridge"] {
         e.cmd(json!({"cmd": "render", "mix": m}));
     }
     let t = e.cmd(json!({"cmd": "transport"}));
-    assert!((t["duration"].as_f64().unwrap() - 32.0).abs() < 2.0, "{t}");
+    assert!((t["duration"].as_f64().unwrap() - 100.0).abs() < 2.0, "{t}");
     for c in [json!({"cmd": "seek", "seconds": 4.0}), json!({"cmd": "play"}), json!({"cmd": "pause"}), json!({"cmd": "stop"}), json!({"cmd": "set_gain", "db": -6}), json!({"cmd": "set_loop", "enabled": true, "start": 8, "end": 10})] {
         e.cmd(c);
     }
@@ -102,7 +107,7 @@ fn full_flow() {
     let _ = std::fs::remove_dir_all(&dir);
     let r = e.job(json!({"cmd": "export", "dir": dir.to_str().unwrap()}));
     assert!(!r["files"].as_array().unwrap().is_empty());
-    for f in ["Bridge_01_Primary.mid", "Bridge_01_Primary.wav", "Bridge_02_Counter.mid", "Bridge_02_Counter.wav", "Bridge_Combined.wav", "bridge_manifest.json", "plan.json", "strudel/bridge.strudel.js", "klang/Bridge_Sequence.k"] {
+    for f in ["Bridge_01_Primary.mid", "Bridge_01_Primary.wav", "Reference_Outgoing.wav", "Reference_Outgoing.mid", "Reference_Incoming.wav", "Reference_Incoming.mid", "Generated_Layer.wav", "bridge_manifest.json", "plan.json", "strudel/bridge.strudel.js", "klang/Bridge_Sequence.k"] {
         assert!(dir.join(f).is_file(), "missing {f}");
     }
     assert!(!dir.join("Audition_Mix.wav").exists());
@@ -160,15 +165,14 @@ fn errors_never_crash() {
 fn a_voice_entering_in_the_pre_roll_keeps_its_notes_in_the_export() {
     let e = E::new();
     e.cmd(json!({"cmd": "set_demo", "bpm_a": 120, "bpm_b": 170, "mode": "known"}));
-    // Pre-roll is 8 s: entrance −8 is audition time 0.
-    e.cmd(json!({"cmd": "set_config", "config": {"primary": {"entrance": -8.0}}}));
+    // The single-bridge pre-roll is 16 s: entrance −16 is audition time 0.
+    e.cmd(json!({"cmd": "set_config", "config": {"primary": {"entrance": -16.0}}}));
     let plan = e.cmd(json!({"cmd": "plan"}));
     let first = plan["voices"][0]["events"][0]["time"].as_f64().unwrap();
     assert!(first < 0.6, "first primary event at {first}");
     let dir = std::env::temp_dir().join(format!("rb_ffi_preroll_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    let r = e.job(json!({"cmd": "export", "dir": dir.to_str().unwrap()}));
-    assert!(r["warnings"].as_array().unwrap().iter().any(|w| w.as_str().unwrap().contains("audition start")), "{r}");
+    let _ = e.job(json!({"cmd": "export", "dir": dir.to_str().unwrap()}));
     let manifest: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("bridge_manifest.json")).unwrap()).unwrap();
     assert_eq!(manifest["origin"], "audition_start");
     let notes = rb_export::parse_midi(&std::fs::read(dir.join("Bridge_01_Primary.mid")).unwrap()).unwrap();

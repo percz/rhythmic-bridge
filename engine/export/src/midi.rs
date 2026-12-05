@@ -611,6 +611,15 @@ pub fn midi_combined(voices: &[(&VoiceEvents, &VoiceConfig)], opts: &MidiExportO
 
 /// The bridge voices of a plan paired with their configurations, in plan order.
 pub fn plan_midi_voices(plan: &TransitionPlan) -> Vec<(&VoiceEvents, &VoiceConfig)> {
+    if plan.single.is_some() {
+        // Single bridge: the outgoing reference, the bridge, the incoming reference.
+        let mut v = vec![(&plan.source_a, &plan.config.single.outgoing)];
+        if let Some(p) = plan.primary() {
+            v.push((p, &plan.config.primary));
+        }
+        v.push((&plan.source_b, &plan.config.single.incoming));
+        return v;
+    }
     plan.voices.iter().filter_map(|v| plan.config.voice(v.voice).map(|c| (v, c))).collect()
 }
 

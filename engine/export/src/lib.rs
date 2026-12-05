@@ -166,7 +166,7 @@ pub(crate) mod testutil {
         for (c, s) in combined.data.iter_mut().zip(&secondary.data) {
             *c += *s;
         }
-        RenderedBridge { sample_rate, primary, secondary, combined }
+        RenderedBridge { sample_rate, primary, secondary, combined, outgoing: AudioBuffer::new(sample_rate, 2), incoming: AudioBuffer::new(sample_rate, 2) }
     }
 
     fn values_close(a: &serde_json::Value, b: &serde_json::Value) -> bool {

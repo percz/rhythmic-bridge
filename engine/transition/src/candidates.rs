@@ -11,11 +11,13 @@ use rb_core::{
 pub struct CandidateOptions {
     pub max_candidates: usize,
     pub min_confidence: f64,
+    /// Track lengths (seconds) for mapping source pulses onto the timeline.
+    pub track_lengths: (Option<f64>, Option<f64>),
 }
 
 impl Default for CandidateOptions {
     fn default() -> Self {
-        CandidateOptions { max_candidates: 5, min_confidence: 0.3 }
+        CandidateOptions { max_candidates: 5, min_confidence: 0.3, track_lengths: (None, None) }
     }
 }
 
@@ -106,6 +108,9 @@ fn key(c: &TransitionConfig) -> String {
 /// artist's locks in `base`. Empty when there are no relationships. The
 /// score orders candidates; it is a heuristic, not a quality measurement.
 pub fn generate_candidates(a: &AnalysisResult, b: &AnalysisResult, base: &TransitionConfig, opts: &CandidateOptions) -> Vec<Candidate> {
+    if base.algorithm == rb_core::BridgeAlgorithm::SingleEuclidean {
+        return single_candidates(a, b, base, opts);
+    }
     let all = relationships(a, b, base.bpm_a, base.bpm_b);
     if all.is_empty() {
         return Vec::new();
@@ -304,5 +309,122 @@ mod tests {
     fn no_components_no_candidates() {
         let empty = AnalysisResult::default();
         assert!(generate_candidates(&empty, &empty, &TransitionConfig::default(), &CandidateOptions::default()).is_empty());
+    }
+}
+
+/// Single-bridge candidates: variations of the same rhythmic relationship
+/// (step count via the grid offset, rotation, a shorter relationship), each
+/// with descriptive metrics. Maximum alignment with a source is not treated
+/// as better: some independence is the point.
+pub fn single_candidates(a: &AnalysisResult, b: &AnalysisResult, base: &TransitionConfig, opts: &CandidateOptions) -> Vec<Candidate> {
+    use crate::single::{bridge_metrics, compose_single, single_bridge};
+    let (la, lb) = opts.track_lengths;
+    let Ok(plan0) = compose_single(base, Some(a), Some(b), la, lb) else { return Vec::new() };
+    let Some(s0) = plan0.single.clone() else { return Vec::new() };
+    let locks = base.locks;
+    let mut drafts: Vec<(CandidateCategory, TransitionConfig, String)> = Vec::new();
+    let with = |f: &dyn Fn(&mut TransitionConfig)| {
+        let mut c = base.clone();
+        c.single.steps = None;
+        f(&mut c);
+        if locks.rotation {
+            c.single.rotation = base.single.rotation;
+        }
+        if locks.pulses {
+            c.single.pulses = base.single.pulses;
+        }
+        if locks.steps {
+            c.single.steps = base.single.steps;
+            c.single.grid_offset = base.single.grid_offset;
+        }
+        c
+    };
+    for off in [0, 3, 5, 7, 9] {
+        let why = if off == 0 {
+            "The relationship itself: every note on Track A's grid.".to_string()
+        } else {
+            format!("Grid offset {off}: the same pulses and cycle on a {}-step grid of its own.", s0.base_steps as i32 + off)
+        };
+        drafts.push((CandidateCategory::GridVariation, with(&|c| c.single.grid_offset = off), why));
+    }
+    let rot = (s0.steps / 4) as i32;
+    drafts.push((
+        CandidateCategory::RotationVariation,
+        with(&|c| c.single.rotation = base.single.rotation + rot),
+        format!("Rotated by {rot} steps: different onset positions, same pulses and cycle."),
+    ));
+    if let Some(short) = s0.approximations.iter().rev().find(|x| x.steps * 2 <= s0.base_steps && x.error <= 0.02) {
+        let (k, n) = (short.pulses, short.steps);
+        drafts.push((
+            CandidateCategory::ShorterRelationship,
+            with(&|c| {
+                c.single.pulses = Some(k);
+                c.single.base_steps = Some(n);
+            }),
+            format!("A shorter relationship {k}/{n} ({:.2} % from Track B's rate) repeats sooner.", short.error * 100.0),
+        ));
+    }
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for (category, mut config, why) in drafts {
+        let Ok(s) = single_bridge(&config, None, None).or_else(|_| single_bridge(base, None, None)) else { continue };
+        let Ok(plan) = compose_single(&config, Some(a), Some(b), la, lb) else { continue };
+        let ps = plan.single.clone().unwrap_or(s);
+        if !seen.insert((ps.pulses, ps.steps, ps.rotation, (ps.cycle_seconds * 1e6).round() as i64)) {
+            continue;
+        }
+        let m = bridge_metrics(&plan, 0.02);
+        let n = out.len() + 1;
+        let pattern = if ps.rotation != 0 { format!("E({},{}) rot {}", ps.pulses, ps.steps, ps.rotation) } else { format!("E({},{})", ps.pulses, ps.steps) };
+        config.name = format!("Candidate {n}: {pattern}");
+        let metrics_text = m
+            .as_ref()
+            .map(|m| {
+                format!(
+                    " {:.0} % of notes within 20 ms of Track A's reference, {:.0} % of Track B's; intervals {:.0}–{:.0} ms ({} kinds); repeats every {:.2} s.",
+                    m.near_a * 100.0,
+                    m.near_b * 100.0,
+                    m.ioi_min * 1000.0,
+                    m.ioi_max * 1000.0,
+                    m.ioi_kinds,
+                    m.repeat_seconds
+                )
+            })
+            .unwrap_or_default();
+        out.push(Candidate {
+            id: format!("cand_{n}"),
+            category,
+            title: format!("{pattern} · {:.2} s cycle · {:.3} Hz", ps.cycle_seconds, ps.bridge_hz),
+            explanation: format!("{why}{metrics_text}"),
+            score: 1.0 - ps.error.min(1.0),
+            breakdown: rb_core::ScoreBreakdown::default(),
+            relationship: None,
+            config,
+            metrics: m,
+        });
+    }
+    out
+}
+
+#[cfg(test)]
+mod single_candidate_tests {
+    use super::*;
+    use crate::known_demo_analyses;
+
+    #[test]
+    fn variations_of_one_relationship() {
+        let base = TransitionConfig::single_bridge_demo(120.0, 170.0);
+        let (la, lb) = base.demo_track_lengths();
+        let (a, b) = known_demo_analyses(120.0, 170.0, la.max(lb));
+        let opts = CandidateOptions { track_lengths: (Some(la), Some(lb)), ..Default::default() };
+        let c = generate_candidates(&a, &b, &base, &opts);
+        let titles: Vec<&str> = c.iter().map(|c| c.title.as_str()).collect();
+        for p in ["E(17,36)", "E(17,39)", "E(17,41)", "E(17,43)", "E(17,45)"] {
+            assert!(titles.iter().any(|t| t.starts_with(p)), "{p} missing from {titles:?}");
+        }
+        assert!(c.iter().all(|c| c.metrics.is_some()));
+        assert!(c.iter().filter(|c| c.category == CandidateCategory::GridVariation).all(|c| c.title.contains("6.00 s cycle")));
+        assert!(c.iter().any(|c| c.category == CandidateCategory::RotationVariation));
+        assert!(c.iter().any(|c| c.category == CandidateCategory::ShorterRelationship));
     }
 }

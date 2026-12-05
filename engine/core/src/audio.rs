@@ -229,7 +229,7 @@ mod tests {
 
 /// The rendered bridge voices at one sample rate. Stems share the audition
 /// timeline origin (t = 0) and length; `combined` is the plain sum.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
 pub struct RenderedBridge {
     pub sample_rate: u32,
     pub primary: AudioBuffer,

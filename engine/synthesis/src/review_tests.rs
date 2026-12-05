@@ -129,7 +129,7 @@ fn ramp(frames: usize, scale: f32) -> AudioBuffer {
 
 fn silent_bridge(frames: usize) -> RenderedBridge {
     let s = AudioBuffer::silent(SR, 2, frames);
-    RenderedBridge { sample_rate: SR, primary: s.clone(), secondary: s.clone(), combined: s }
+    RenderedBridge { sample_rate: SR, primary: s.clone(), secondary: s.clone(), combined: s, ..Default::default() }
 }
 
 /// Requirement 5: source frames are read from exactly where TimelineConfig
@@ -466,7 +466,7 @@ fn malformed_buffers_do_not_panic() {
     apply_envelope(&mut none, &Envelope::default(), 1.0);
     fade_edges(&mut none, 1.0);
     let plan = TransitionPlan { total_duration: 0.5, ..Default::default() };
-    let weird = RenderedBridge { sample_rate: SR, primary: none.clone(), secondary: odd.clone(), combined: odd.clone() };
+    let weird = RenderedBridge { sample_rate: SR, primary: none.clone(), secondary: odd.clone(), combined: odd.clone(), ..Default::default() };
     for mode in [MixMode::TrackA, MixMode::TrackB, MixMode::Crossfade, MixMode::Primary, MixMode::Secondary, MixMode::Bridge, MixMode::Full] {
         let mix = audition_mix(&plan, &weird, Some(&odd), None, mode, SR).unwrap();
         assert!(mix.is_finite() && mix.channels == 2 && mix.frames() >= SR as usize / 2, "{mode:?}");

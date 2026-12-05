@@ -80,12 +80,25 @@ pub fn verify(dir: &Path) -> Res<bool> {
         ok &= pass;
     };
     let p = read_wav(&dir.join("Bridge_01_Primary.wav"))?;
-    let s = read_wav(&dir.join("Bridge_02_Counter.wav"))?;
-    let c = read_wav(&dir.join("Bridge_Combined.wav"))?;
-    check("equal stem lengths", p.frames() == s.frames() && s.frames() == c.frames(), format!("{} / {} / {} frames", p.frames(), s.frames(), c.frames()));
-    let max_diff = p.data.iter().zip(&s.data).zip(&c.data).map(|((a, b), x)| (a + b - x).abs()).fold(0.0f32, f32::max);
-    check("combined = primary + counter", max_diff < 1e-4, format!("max difference {max_diff:.2e}"));
-    let peak = p.peak().max(s.peak()).max(c.peak());
+    // Single bridge: bridge + two reference layers = Generated_Layer.wav.
+    // Morph: primary + counter = Bridge_Combined.wav.
+    let single = dir.join("Generated_Layer.wav").exists();
+    let (parts, c, what) = if single {
+        (
+            vec![read_wav(&dir.join("Reference_Outgoing.wav"))?, read_wav(&dir.join("Reference_Incoming.wav"))?],
+            read_wav(&dir.join("Generated_Layer.wav"))?,
+            "generated layer = outgoing + bridge + incoming",
+        )
+    } else {
+        (vec![read_wav(&dir.join("Bridge_02_Counter.wav"))?], read_wav(&dir.join("Bridge_Combined.wav"))?, "combined = primary + counter")
+    };
+    let equal = parts.iter().all(|x| x.frames() == p.frames()) && c.frames() == p.frames();
+    check("equal stem lengths", equal, format!("{} frames", p.frames()));
+    let max_diff = (0..c.data.len())
+        .map(|i| (c.data[i] - p.data.get(i).copied().unwrap_or(0.0) - parts.iter().map(|x| x.data.get(i).copied().unwrap_or(0.0)).sum::<f32>()).abs())
+        .fold(0.0f32, f32::max);
+    check(what, max_diff < 1e-4, format!("max difference {max_diff:.2e}"));
+    let peak = parts.iter().fold(p.peak().max(c.peak()), |m, x| m.max(x.peak()));
     check("no clipping", peak < 1.0, format!("peak {:.3}", peak));
     check("format", p.sample_rate == manifest.sample_rate && p.channels == 2, format!("{} Hz, {} channels, {}-bit", p.sample_rate, p.channels, manifest.bits));
     // Leading silence: the first audible frame of the primary stem is its first event.
@@ -96,7 +109,12 @@ pub fn verify(dir: &Path) -> Res<bool> {
         check("leading silence", (at - want).abs() < 0.002, format!("first sound at {at:.4} s, first event at {want:.4} s"));
     }
     let absolute = manifest.midi_timing_mode == "absolute_audio";
-    for (file, voice) in [("Bridge_01_Primary.mid", plan.primary()), ("Bridge_02_Counter.mid", plan.secondary())] {
+    let midis: Vec<(&str, Option<&rb_core::VoiceEvents>)> = if single {
+        vec![("Bridge_01_Primary.mid", plan.primary()), ("Reference_Outgoing.mid", Some(&plan.source_a)), ("Reference_Incoming.mid", Some(&plan.source_b))]
+    } else {
+        vec![("Bridge_01_Primary.mid", plan.primary()), ("Bridge_02_Counter.mid", plan.secondary())]
+    };
+    for (file, voice) in midis {
         let path = dir.join(file);
         if absolute || !path.exists() {
             println!("skip {file}: {}", if absolute { "absolute-audio timing mode" } else { "not exported" });

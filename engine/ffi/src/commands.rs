@@ -151,18 +151,27 @@ fn set_demo(shared: &Shared, req: &Value) -> Res {
         return Err("bpm_a and bpm_b must be positive".into());
     }
     let rate = e.render_rate;
-    e.demo = crate::engine::DemoState { bpm_a, bpm_b, seconds, mode: mode.clone() };
-    let ta = rb_synthesis::demo::track_a(bpm_a, seconds, rate);
-    let tb = rb_synthesis::demo::track_b(bpm_b, seconds, rate);
-    e.tracks = [Some(TrackState::new(ta, None, true)), Some(TrackState::new(tb, None, true))];
+    // An untouched single-bridge arrangement is rebuilt for the new tempo
+    // (its cycles are bars of Track A); an edited one keeps the artist's timing.
+    let single = e.config.algorithm == rb_core::BridgeAlgorithm::SingleEuclidean;
+    if single && e.config == TransitionConfig::single_bridge_demo(e.config.bpm_a, e.config.bpm_b) {
+        e.config = TransitionConfig::single_bridge_demo(bpm_a, bpm_b);
+    }
     e.config.bpm_a = bpm_a;
     e.config.bpm_b = bpm_b;
     e.config.name = format!("{bpm_a:.0} → {bpm_b:.0} BPM bridge");
+    // Single bridge: tracks as long as the arrangement needs; morph: `seconds` each.
+    let (la, lb) = if single { e.config.demo_track_lengths() } else { (seconds, seconds) };
+    e.demo = crate::engine::DemoState { bpm_a, bpm_b, seconds, mode: mode.clone() };
+    let ta = rb_synthesis::demo::track_a(bpm_a, la, rate);
+    let tb = rb_synthesis::demo::track_b(bpm_b, lb, rate);
+    e.tracks = [Some(TrackState::new(ta, None, true)), Some(TrackState::new(tb, None, true))];
     e.bpm_user_set = [false, false];
     e.candidates.clear();
     e.selected_candidate = None;
     if mode == "known" {
-        let (a, b) = rb_transition::known_demo_analyses(bpm_a, bpm_b, seconds);
+        let a = rb_transition::known_demo_analyses(bpm_a, bpm_b, la).0;
+        let b = rb_transition::known_demo_analyses(bpm_a, bpm_b, lb).1;
         e.tracks[0].as_mut().expect("set").analysis = Some(a);
         e.tracks[1].as_mut().expect("set").analysis = Some(b);
     } else {
@@ -209,7 +218,8 @@ fn analyze(shared: &Shared, jobs: &Arc<Jobs>, req: &Value) -> Res {
         }
     }
     if mode == "known" && e.track(t).is_some_and(|x| x.is_demo) {
-        let (a, b) = rb_transition::known_demo_analyses(e.demo.bpm_a, e.demo.bpm_b, e.demo.seconds);
+        let len = e.track_len(t).unwrap_or(e.demo.seconds);
+        let (a, b) = rb_transition::known_demo_analyses(e.demo.bpm_a, e.demo.bpm_b, len);
         let r = if t == TrackId::A { a } else { b };
         let summary = analysis_summary(&r);
         adopt_analysis(&mut e, t, r);
@@ -396,7 +406,7 @@ pub fn dispatch(shared: &Shared, jobs: &Arc<Jobs>, req: &Value) -> Reply {
             let mut e = lock(shared);
             let max = req.get("max").and_then(Value::as_u64).unwrap_or(5) as usize;
             let c = match (e.analysis(TrackId::A), e.analysis(TrackId::B)) {
-                (Some(a), Some(b)) => Ok(rb_transition::generate_candidates(a, b, &e.config, &rb_transition::CandidateOptions { max_candidates: max, ..Default::default() })),
+                (Some(a), Some(b)) => Ok(rb_transition::generate_candidates(a, b, &e.config, &rb_transition::CandidateOptions { max_candidates: max, track_lengths: (e.track_len(TrackId::A), e.track_len(TrackId::B)), ..Default::default() })),
                 _ => Err("analyse both tracks first".to_string()),
             };
             c.map(|c| {

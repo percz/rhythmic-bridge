@@ -32,8 +32,17 @@ enum Cmd {
         #[arg(long, default_value = "known")]
         mode: String,
         /// Candidate to compose (1-based); 0 = the default configuration.
-        #[arg(long, default_value_t = 1)]
+        #[arg(long, default_value_t = 0)]
         candidate: usize,
+        /// Bridge algorithm: "single" (one continuous Euclidean rhythm, default) or "morph" (the earlier experimental mode).
+        #[arg(long, default_value = "single")]
+        algorithm: String,
+        /// Single bridge: grid offset (steps added to the relationship's step count).
+        #[arg(long)]
+        grid_offset: Option<i32>,
+        /// Single bridge: disable dynamic gating of the reference layers.
+        #[arg(long)]
+        no_gating: bool,
         #[arg(long, default_value = "out/demo")]
         out: PathBuf,
         /// Also write every audition mix to export/mixes/.
@@ -114,8 +123,22 @@ enum Cmd {
 fn main() {
     let cli = Cli::parse();
     let result = match cli.cmd {
-        Cmd::Demo { bpm_a, bpm_b, seconds, mode, candidate, out, all_mixes, json_fixtures } => {
-            demo(bpm_a, bpm_b, seconds, &mode, candidate, &out, all_mixes, json_fixtures.as_deref())
+        Cmd::Demo { bpm_a, bpm_b, seconds, mode, candidate, algorithm, grid_offset, no_gating, out, all_mixes, json_fixtures } => {
+            let mut cfg = match algorithm.as_str() {
+                "single" => TransitionConfig::single_bridge_demo(bpm_a, bpm_b),
+                "morph" => TransitionConfig::demo(bpm_a, bpm_b),
+                other => {
+                    eprintln!("error: --algorithm must be single or morph, got {other}");
+                    std::process::exit(1);
+                }
+            };
+            if let Some(g) = grid_offset {
+                cfg.single.grid_offset = g;
+            }
+            if no_gating {
+                cfg.single.gating.enabled = false;
+            }
+            demo(cfg, seconds, &mode, candidate, &out, all_mixes, json_fixtures.as_deref())
         }
         Cmd::Analyze { file, start, end, json, bands } => analyze(&file, start, end, json.as_deref(), bands),
         Cmd::Bridge { a, b, bpm_a, bpm_b, a_transition, b_start, duration, candidate, config, out, audition } => {
@@ -157,22 +180,24 @@ fn choose(cands: &[Candidate], n: usize, base: &TransitionConfig) -> TransitionC
 }
 
 #[allow(clippy::too_many_arguments)]
-fn demo(bpm_a: f64, bpm_b: f64, seconds: f64, mode: &str, candidate: usize, out: &Path, all_mixes: bool, fixtures: Option<&Path>) -> Res<()> {
+fn demo(mut cfg: TransitionConfig, seconds: f64, mode: &str, candidate: usize, out: &Path, all_mixes: bool, fixtures: Option<&Path>) -> Res<()> {
+    let (bpm_a, bpm_b) = (cfg.bpm_a, cfg.bpm_b);
+    let single = cfg.algorithm == rb_core::BridgeAlgorithm::SingleEuclidean;
+    let (len_a, len_b) = if single { cfg.demo_track_lengths() } else { (seconds, seconds) };
     if mode != "known" && mode != "auto" {
         return Err(format!("--mode must be known or auto, got {mode}").into());
     }
     println!("Rhythmic Bridge demo: {bpm_a:.1} → {bpm_b:.1} BPM, {seconds:.0} s tracks, {mode} analysis");
     let (ta, tb) = timed("generate demo tracks", || {
-        (rb_synthesis::demo::track_a(bpm_a, seconds, SR), rb_synthesis::demo::track_b(bpm_b, seconds, SR))
+        (rb_synthesis::demo::track_a(bpm_a, len_a, SR), rb_synthesis::demo::track_b(bpm_b, len_b, SR))
     });
     let sources = out.join("sources");
     std::fs::create_dir_all(&sources)?;
     rb_audio::save_wav(&ta, &sources.join("TrackA.wav"), 24)?;
     rb_audio::save_wav(&tb, &sources.join("TrackB.wav"), 24)?;
     let (la, lb) = (ta.duration_seconds(), tb.duration_seconds());
-    let mut cfg = TransitionConfig::demo(bpm_a, bpm_b);
     let (a, b) = if mode == "known" {
-        known_demo_analyses(bpm_a, bpm_b, seconds)
+        (known_demo_analyses(bpm_a, bpm_b, la).0, known_demo_analyses(bpm_a, bpm_b, lb).1)
     } else {
         // Real analysis of the generated audio; the known parameters are not used.
         let a = analyse(&ta, cfg.timeline.analysis_region_a(Some(la)), TrackId::A)?;
@@ -189,7 +214,7 @@ fn demo(bpm_a: f64, bpm_b: f64, seconds: f64, mode: &str, candidate: usize, out:
     report::analysis("Track A", &a);
     report::analysis("Track B", &b);
     report::relationships(&relationships(&a, &b, cfg.bpm_a, cfg.bpm_b));
-    let cands = generate_candidates(&a, &b, &cfg, &CandidateOptions::default());
+    let cands = generate_candidates(&a, &b, &cfg, &CandidateOptions { track_lengths: (Some(la), Some(lb)), ..Default::default() });
     report::candidates(&cands);
     let chosen = choose(&cands, candidate, &cfg);
     let plan = timed("compose", || compose(&chosen, Some(&a), Some(&b), Some(la), Some(lb)))?;

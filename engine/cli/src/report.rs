@@ -62,7 +62,11 @@ pub fn candidates(cands: &[Candidate]) {
     println!("\n== Candidates ==");
     for c in cands {
         let w: Vec<String> = c.breakdown.weights.iter().map(|(n, w)| format!("{n} {w:.2}")).collect();
-        println!("{}  [{:?}] {}  score {:.3} (heuristic; weights {})", c.id, c.category, c.title, c.score, w.join(", "));
+        if w.is_empty() {
+            println!("{}  [{:?}] {}", c.id, c.category, c.title);
+        } else {
+            println!("{}  [{:?}] {}  score {:.3} (heuristic; weights {})", c.id, c.category, c.title, c.score, w.join(", "));
+        }
         println!("       {}", c.explanation);
     }
 }
@@ -105,6 +109,13 @@ fn voice_cycles(v: &VoiceEvents) {
 
 pub fn plan(plan: &TransitionPlan) {
     println!("\n== Plan ==\n{}", rb_transition::summarize(plan));
+    if let Some(s) = &plan.single {
+        println!(
+            "Single bridge: E({},{}) rot {} (relationship {}/{}, grid offset {}), {:.3} s cycle, {:.1} ms steps, {:.4} Hz average (Track B reference {:.4} Hz), cycle origin {:.3} s",
+            s.pulses, s.steps, s.rotation, s.pulses, s.base_steps, s.grid_offset, s.cycle_seconds, s.step_seconds * 1000.0, s.bridge_hz, s.freq_b, s.cycle_origin
+        );
+        println!("Reference layers: outgoing {} notes, incoming {} notes, {} gated", plan.source_a.events.len(), plan.source_b.events.len(), plan.gated.len());
+    }
     for v in &plan.voices {
         voice_cycles(v);
     }

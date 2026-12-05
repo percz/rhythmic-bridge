@@ -731,7 +731,7 @@ mod tests {
         }
         let secondary = AudioBuffer::silent(SR, 2, 32 * SR as usize);
         let combined = primary.clone();
-        let bridge = RenderedBridge { sample_rate: SR, primary, secondary, combined };
+        let bridge = RenderedBridge { sample_rate: SR, primary, secondary, combined, ..Default::default() };
         // Track A: 40 s of 0.5 (mono); transition starts at A time 24, so timeline 0 is A time 16.
         let track_a = constant(SR, 1, 40.0, 0.5);
         // Track B: 20 s of -0.4 (stereo).

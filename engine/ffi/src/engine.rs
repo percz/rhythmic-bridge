@@ -67,7 +67,7 @@ impl Engine {
         Engine {
             tracks: [None, None],
             demo: DemoState { bpm_a: 120.0, bpm_b: 170.0, seconds: 32.0, mode: "known".into() },
-            config: TransitionConfig::default(),
+            config: TransitionConfig::single_bridge_demo(120.0, 170.0),
             bpm_user_set: [false, false],
             plan: None,
             bridge: None,

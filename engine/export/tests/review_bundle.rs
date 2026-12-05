@@ -55,7 +55,7 @@ fn bridge(plan: &TransitionPlan, amp_primary: f32, amp_secondary: f32) -> Render
     for (c, s) in combined.data.iter_mut().zip(&secondary.data) {
         *c += *s;
     }
-    RenderedBridge { sample_rate: RATE, primary, secondary, combined }
+    RenderedBridge { sample_rate: RATE, primary, secondary, combined, ..Default::default() }
 }
 
 fn names(report: &ExportReport) -> Vec<String> {
@@ -158,7 +158,7 @@ fn clipping_and_non_sum_are_reported_and_nothing_is_normalised() {
 fn empty_and_corrupt_plans_never_panic() {
     let dir = temp_dir("empty");
     let empty_buf = || AudioBuffer::silent(RATE, 2, 0);
-    let silent = RenderedBridge { sample_rate: RATE, primary: empty_buf(), secondary: empty_buf(), combined: empty_buf() };
+    let silent = RenderedBridge { sample_rate: RATE, primary: empty_buf(), secondary: empty_buf(), combined: empty_buf(), ..Default::default() };
     // A completely empty plan: every file is still written, with warnings.
     for origin in [ExportOrigin::TransitionStart, ExportOrigin::AuditionStart] {
         for midi_mode in [
@@ -192,6 +192,7 @@ fn empty_and_corrupt_plans_never_panic() {
         primary: zero_channels,
         secondary: AudioBuffer::from_mono(RATE, vec![0.5; 3]),
         combined: AudioBuffer { sample_rate: RATE, channels: 2, data: vec![0.1; 5] },
+        ..Default::default()
     };
     let _ = export_bundle(&plan(), &odd, None, &[(String::new(), empty_buf())], &dir, &ExportConfig::default(), None);
     for (start, total) in [(-1.0, 4.0), (f64::NAN, 4.0), (1.0, f64::INFINITY), (1.0, -4.0), (1e12, 2e12)] {
@@ -265,7 +266,7 @@ fn bundle_midi_files_preserve_every_note_in_both_timing_modes() {
         })
         .collect();
     let silent = AudioBuffer::silent(RATE, 2, 0);
-    let rendered = RenderedBridge { sample_rate: RATE, primary: silent.clone(), secondary: silent.clone(), combined: silent };
+    let rendered = RenderedBridge { sample_rate: RATE, primary: silent.clone(), secondary: silent.clone(), combined: silent, ..Default::default() };
     for midi_mode in [MidiTimingMode::FixedHostTempo { bpm: None }, MidiTimingMode::TempoMap { points: None }] {
         let dir = temp_dir("midi");
         let cfg = ExportConfig { midi_mode, strudel: false, ..Default::default() };

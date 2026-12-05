@@ -1,34 +1,30 @@
 {
-  "name": "Candidate 1: Closest secondary frequency",
+  "name": "120 → 170 BPM bridge",
   "bpm_a": 119.99814743369473,
-  "bpm_b": 169.99840207037764,
+  "bpm_b": 169.9984373515071,
   "timeline": {
-    "pre_roll": 8.0,
-    "duration": 16.0,
-    "post_roll": 8.0,
-    "a_transition_time": null,
+    "pre_roll": 16.0,
+    "duration": 68.0,
+    "post_roll": 16.0,
+    "a_transition_time": 16.0,
     "b_start_time": 0.0,
-    "b_launch": 12.0,
-    "morph_start": 5.0,
-    "morph_end": 12.0,
+    "b_launch": 40.0,
+    "morph_start": 0.0,
+    "morph_end": 68.0,
     "analysis_region_a": null,
     "analysis_region_b": null,
     "gain_a": {
       "points": [
         {
-          "time": 0.0,
+          "time": -16.0,
           "gain": 1.0
         },
         {
-          "time": 6.0,
+          "time": 31.0,
           "gain": 1.0
         },
         {
-          "time": 12.0,
-          "gain": 0.35
-        },
-        {
-          "time": 14.0,
+          "time": 32.0,
           "gain": 0.0
         }
       ]
@@ -36,11 +32,7 @@
     "gain_b": {
       "points": [
         {
-          "time": 12.0,
-          "gain": 0.6
-        },
-        {
-          "time": 14.0,
+          "time": 40.0,
           "gain": 1.0
         }
       ]
@@ -59,23 +51,23 @@
     "enabled": true,
     "mute": false,
     "solo": false,
-    "label": "Primary",
+    "label": "Euclidean bridge",
     "rhythm": {
       "type": "auto_euclidean"
     },
     "source": {
-      "component_a": "a_bass_1",
-      "component_b": "b_synth_0",
+      "component_a": null,
+      "component_b": null,
       "frequency_a": null,
       "frequency_b": null
     },
     "instrument": {
-      "kind": "triangle",
+      "kind": "square",
       "attack_ms": 2.0,
-      "decay_ms": 80.0,
+      "decay_ms": 120.0,
       "sustain": 0.0,
       "release_ms": 30.0,
-      "filter_hz": 8000.0,
+      "filter_hz": 3500.0,
       "resonance": 0.2,
       "fm_ratio": 1.0,
       "fm_index": 0.0,
@@ -84,14 +76,14 @@
     },
     "pitch": {
       "type": "fixed",
-      "note": 69
+      "note": 48
     },
     "gain_db": -6.0,
     "pan": -0.2,
     "velocity": 100,
     "velocity_min": 70,
     "accent_strength": 0.6,
-    "accent_mode": "cycle_start",
+    "accent_mode": "none",
     "note_length": {
       "type": "fraction",
       "value": 0.5
@@ -99,11 +91,11 @@
     "swing": 0.0,
     "timing_variation_ms": 0.0,
     "entrance": 0.0,
-    "exit": 16.0,
-    "fade_in": 0.5,
-    "fade_out": 3.0,
+    "exit": 68.0,
+    "fade_in": 0.0,
+    "fade_out": 0.0,
     "phase_offset": 0.0,
-    "auto_phase": true,
+    "auto_phase": false,
     "rotation": 0,
     "steps_override": null,
     "pulses_override": null,
@@ -111,7 +103,7 @@
     "midi_channel": 0
   },
   "secondary": {
-    "enabled": true,
+    "enabled": false,
     "mute": false,
     "solo": false,
     "label": "Counter",
@@ -185,5 +177,145 @@
     "curve": false,
     "components": false
   },
-  "seed": 1
+  "seed": 1,
+  "algorithm": "single_euclidean",
+  "single": {
+    "subdivision_a": 3,
+    "subdivisions_b": [
+      1,
+      2,
+      3,
+      4,
+      6,
+      8
+    ],
+    "subdivision_b": null,
+    "incoming_divider": 2,
+    "use_components": true,
+    "max_steps": 64,
+    "pulses": null,
+    "base_steps": null,
+    "steps": null,
+    "cycle_seconds": null,
+    "grid_offset": 5,
+    "rotation": 0,
+    "phase_seconds": 0.0,
+    "entry_overlap": 8.0,
+    "exit_overlap": 0.0,
+    "gating": {
+      "enabled": true,
+      "min_tolerance_ms": 0.0,
+      "max_tolerance_ms": 185.0
+    },
+    "outgoing": {
+      "enabled": true,
+      "mute": false,
+      "solo": false,
+      "label": "Outgoing reference",
+      "rhythm": {
+        "type": "straight"
+      },
+      "source": {
+        "component_a": null,
+        "component_b": null,
+        "frequency_a": null,
+        "frequency_b": null
+      },
+      "instrument": {
+        "kind": "square",
+        "attack_ms": 2.0,
+        "decay_ms": 120.0,
+        "sustain": 0.0,
+        "release_ms": 30.0,
+        "filter_hz": 3500.0,
+        "resonance": 0.2,
+        "fm_ratio": 1.0,
+        "fm_index": 0.0,
+        "reverb": 0.12,
+        "pitch_env": 0.0
+      },
+      "pitch": {
+        "type": "fixed",
+        "note": 60
+      },
+      "gain_db": -12.0,
+      "pan": -0.4,
+      "velocity": 100,
+      "velocity_min": 70,
+      "accent_strength": 0.6,
+      "accent_mode": "none",
+      "note_length": {
+        "type": "fraction",
+        "value": 0.5
+      },
+      "swing": 0.0,
+      "timing_variation_ms": 0.0,
+      "entrance": -16.0,
+      "exit": 8.0,
+      "fade_in": 0.0,
+      "fade_out": 0.0,
+      "phase_offset": 0.0,
+      "auto_phase": true,
+      "rotation": 0,
+      "steps_override": null,
+      "pulses_override": null,
+      "custom_pattern": null,
+      "midi_channel": 0
+    },
+    "incoming": {
+      "enabled": true,
+      "mute": false,
+      "solo": false,
+      "label": "Incoming reference",
+      "rhythm": {
+        "type": "straight"
+      },
+      "source": {
+        "component_a": null,
+        "component_b": null,
+        "frequency_a": null,
+        "frequency_b": null
+      },
+      "instrument": {
+        "kind": "square",
+        "attack_ms": 2.0,
+        "decay_ms": 120.0,
+        "sustain": 0.0,
+        "release_ms": 30.0,
+        "filter_hz": 3500.0,
+        "resonance": 0.2,
+        "fm_ratio": 1.0,
+        "fm_index": 0.0,
+        "reverb": 0.12,
+        "pitch_env": 0.0
+      },
+      "pitch": {
+        "type": "fixed",
+        "note": 48
+      },
+      "gain_db": -12.0,
+      "pan": 0.4,
+      "velocity": 100,
+      "velocity_min": 70,
+      "accent_strength": 0.6,
+      "accent_mode": "none",
+      "note_length": {
+        "type": "fraction",
+        "value": 0.5
+      },
+      "swing": 0.0,
+      "timing_variation_ms": 0.0,
+      "entrance": 12.0,
+      "exit": 84.0,
+      "fade_in": 0.0,
+      "fade_out": 0.0,
+      "phase_offset": 0.0,
+      "auto_phase": true,
+      "rotation": 0,
+      "steps_override": null,
+      "pulses_override": null,
+      "custom_pattern": null,
+      "midi_channel": 0
+    }
+  }
 }
