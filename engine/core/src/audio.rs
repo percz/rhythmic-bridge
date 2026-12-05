@@ -10,6 +10,12 @@ pub struct AudioBuffer {
     pub data: Vec<f32>,
 }
 
+impl Default for AudioBuffer {
+    fn default() -> Self {
+        AudioBuffer::new(48_000, 2)
+    }
+}
+
 impl AudioBuffer {
     pub fn new(sample_rate: u32, channels: u16) -> Self {
         Self { sample_rate, channels: channels.max(1), data: Vec::new() }
@@ -228,7 +234,15 @@ pub struct RenderedBridge {
     pub sample_rate: u32,
     pub primary: AudioBuffer,
     pub secondary: AudioBuffer,
+    /// The complete generated layer: primary + secondary + both reference
+    /// layers (when the single bridge composed the plan).
     pub combined: AudioBuffer,
+    /// Outgoing reference layer (single bridge only; same length, else empty).
+    #[serde(default)]
+    pub outgoing: AudioBuffer,
+    /// Incoming reference layer (single bridge only; same length, else empty).
+    #[serde(default)]
+    pub incoming: AudioBuffer,
 }
 
 impl RenderedBridge {

@@ -703,6 +703,12 @@ pub enum CandidateCategory {
     PhraseDuration,
     MinimalPercussive,
     Manual,
+    /// Single bridge: same relationship, different step count (grid offset).
+    GridVariation,
+    /// Single bridge: same pattern, different rotation.
+    RotationVariation,
+    /// Single bridge: a shorter approximate relationship.
+    ShorterRelationship,
 }
 
 impl Default for CandidateCategory {
@@ -720,6 +726,9 @@ impl CandidateCategory {
             CandidateCategory::PhraseDuration => "Common phrase duration",
             CandidateCategory::MinimalPercussive => "Minimal percussive bridge",
             CandidateCategory::Manual => "Manual",
+            CandidateCategory::GridVariation => "Independent grid",
+            CandidateCategory::RotationVariation => "Rotation",
+            CandidateCategory::ShorterRelationship => "Shorter relationship",
         }
     }
 }
@@ -786,6 +795,37 @@ pub struct Candidate {
     pub breakdown: ScoreBreakdown,
     pub relationship: Option<Relationship>,
     pub config: TransitionConfig,
+    /// Descriptive metrics of a single-bridge candidate.
+    pub metrics: Option<BridgeMetrics>,
+}
+
+/// Descriptive (not evaluative) metrics of a single Euclidean bridge.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct BridgeMetrics {
+    pub pulses: u32,
+    pub steps: u32,
+    pub rotation: i32,
+    /// Average pulse rate (Hz).
+    pub average_hz: f64,
+    /// Relative difference of the average rate from Track B's reference rate.
+    pub frequency_error: f64,
+    /// Fraction of bridge notes within the tolerance of a Track A reference tick.
+    pub near_a: f64,
+    /// Fraction of bridge notes within the tolerance of a Track B reference tick.
+    pub near_b: f64,
+    /// Tolerance used for `near_a` / `near_b` (seconds).
+    pub tolerance: f64,
+    /// Inter-onset intervals within one cycle: shortest, mean, longest (seconds).
+    pub ioi_min: f64,
+    pub ioi_mean: f64,
+    pub ioi_max: f64,
+    /// Distinct inter-onset interval values (rounded to 1 ms).
+    pub ioi_kinds: u32,
+    /// Seconds before the pattern repeats.
+    pub repeat_seconds: f64,
+    /// 1 − max(near_a, near_b): how much the bridge has its own grid.
+    pub independence: f64,
 }
 
 // ---------------------------------------------------------------------------
@@ -847,6 +887,17 @@ pub struct SingleBridgeSummary {
     pub error: f64,
     /// True when the pattern is the exact BPM-derived relationship.
     pub exact: bool,
+    /// Step count of the rational relationship itself (n0, e.g. 36).
+    pub base_steps: u32,
+    pub grid_offset: i32,
+    /// `cycle_seconds / steps`: the bridge's own step interval.
+    pub step_seconds: f64,
+    /// Timeline time of a bridge cycle start (Track B's launch + phase).
+    pub cycle_origin: f64,
+    pub phase_seconds: f64,
+    /// Timeline time of a Track A reference tick, and of a Track B reference tick.
+    pub clock_a_origin: f64,
+    pub clock_b_origin: f64,
     /// Best approximations by step count, for the artist to choose from.
     pub approximations: Vec<RatioApprox>,
     pub explanation: String,
@@ -874,6 +925,8 @@ pub struct TransitionPlan {
     pub notes: Vec<String>,
     /// Present when the single Euclidean bridge algorithm composed the plan.
     pub single: Option<SingleBridgeSummary>,
+    /// Reference notes removed by dynamic gating (shown dimmed; never played).
+    pub gated: Vec<NoteEvent>,
 }
 
 impl TransitionPlan {

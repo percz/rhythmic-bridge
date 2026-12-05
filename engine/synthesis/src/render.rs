@@ -355,14 +355,36 @@ pub fn render_plan(plan: &TransitionPlan, sample_rate: u32) -> RenderedBridge {
     let total = plan.total_duration;
     let mut primary = render_voice(plan.primary().unwrap_or(&empty_primary), &effective(&cfg.primary), sample_rate, total);
     let mut secondary = render_voice(plan.secondary().unwrap_or(&empty_secondary), &effective(&cfg.secondary), sample_rate, total);
-    let frames = primary.frames().max(secondary.frames());
+    // The single bridge also renders its outgoing and incoming reference layers.
+    let (mut outgoing, mut incoming) = if plan.single.is_some() {
+        (
+            render_voice(&plan.source_a, &effective(&cfg.single.outgoing), sample_rate, total),
+            render_voice(&plan.source_b, &effective(&cfg.single.incoming), sample_rate, total),
+        )
+    } else {
+        (AudioBuffer::new(sample_rate, 2), AudioBuffer::new(sample_rate, 2))
+    };
+    let refs = plan.single.is_some();
+    let mut frames = primary.frames().max(secondary.frames());
+    if refs {
+        frames = frames.max(outgoing.frames()).max(incoming.frames());
+        outgoing.ensure_frames(frames);
+        incoming.ensure_frames(frames);
+    }
     primary.ensure_frames(frames);
     secondary.ensure_frames(frames);
     let mut combined = primary.clone();
     for (c, s) in combined.data.iter_mut().zip(&secondary.data) {
         *c += s;
     }
-    RenderedBridge { sample_rate, primary, secondary, combined }
+    if refs {
+        for layer in [&outgoing, &incoming] {
+            for (c, s) in combined.data.iter_mut().zip(&layer.data) {
+                *c += s;
+            }
+        }
+    }
+    RenderedBridge { sample_rate, primary, secondary, combined, outgoing, incoming }
 }
 
 /// Build the stereo audition mix for `mode`. Its length is the same for
@@ -406,7 +428,7 @@ pub fn audition_mix(
         }
     }
     let stem = match mode {
-        MixMode::Primary => Some(&bridge.primary),
+        MixMode::Primary | MixMode::TrackABridge | MixMode::TrackBBridge => Some(&bridge.primary),
         MixMode::Secondary => Some(&bridge.secondary),
         MixMode::Bridge | MixMode::Full => Some(&bridge.combined),
         MixMode::TrackA | MixMode::TrackB | MixMode::Crossfade => None,
@@ -446,7 +468,7 @@ pub fn audition_mix(
             ((t - fade_start) / (fade_end - fade_start)).clamp(0.0, 1.0)
         }
     };
-    if let (Some(a), true) = (track_a, matches!(mode, MixMode::TrackA | MixMode::Crossfade | MixMode::Full)) {
+    if let (Some(a), true) = (track_a, matches!(mode, MixMode::TrackA | MixMode::Crossfade | MixMode::Full | MixMode::TrackABridge)) {
         let a0 = tl.a_time_at_timeline_zero(Some(a.duration_seconds()));
         let dst_start = seconds_to_frame(-a0, sample_rate);
         let curve = GainCurve::new(&tl.gain_a);
@@ -460,18 +482,18 @@ pub fn audition_mix(
                     (r * FRAC_PI_2).cos() as f32
                 }
             }),
-            MixMode::Full => Box::new(move |f| curve.value_at(f as f64 / sr - transition_start) as f32),
+            MixMode::Full | MixMode::TrackABridge => Box::new(move |f| curve.value_at(f as f64 / sr - transition_start) as f32),
             _ => Box::new(|_| 1.0),
         };
         place(&mut out, a, dst_start, 0, &gain);
     }
-    if let (Some(b), true) = (track_b, matches!(mode, MixMode::TrackB | MixMode::Crossfade | MixMode::Full)) {
+    if let (Some(b), true) = (track_b, matches!(mode, MixMode::TrackB | MixMode::Crossfade | MixMode::Full | MixMode::TrackBBridge)) {
         let dst_start = seconds_to_frame(tl.b_launch_abs(), sample_rate);
         let src_start = seconds_to_frame(tl.b_start_time, sample_rate);
         let curve = GainCurve::new(&tl.gain_b);
         let gain: Box<dyn Fn(usize) -> f32> = match mode {
             MixMode::Crossfade => Box::new(move |f| (ramp(f) * FRAC_PI_2).sin() as f32),
-            MixMode::Full => Box::new(move |f| curve.value_at(f as f64 / sr - transition_start) as f32),
+            MixMode::Full | MixMode::TrackBBridge => Box::new(move |f| curve.value_at(f as f64 / sr - transition_start) as f32),
             _ => Box::new(|_| 1.0),
         };
         place(&mut out, b, dst_start, src_start, &gain);

@@ -689,6 +689,25 @@ impl Default for BridgeAlgorithm {
     }
 }
 
+/// Dynamic phase-dependent gating of the reference layers: a reference note
+/// at time t plays only if it lies within a tolerance of the nearest tick of
+/// the other track's reference clock. The tolerance narrows towards the
+/// middle of the transition:
+/// `tol = max − (max − min) · sin(progress · π)`.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GatingConfig {
+    pub enabled: bool,
+    pub min_tolerance_ms: f64,
+    pub max_tolerance_ms: f64,
+}
+
+impl Default for GatingConfig {
+    fn default() -> Self {
+        GatingConfig { enabled: true, min_tolerance_ms: 0.0, max_tolerance_ms: 185.0 }
+    }
+}
+
 /// Settings of the single continuous Euclidean bridge.
 ///
 /// The bridge steps at Track A's selected rhythmic frequency `FA`; its
@@ -712,11 +731,32 @@ pub struct SingleBridgeConfig {
     pub use_components: bool,
     /// Largest step count considered when approximating `FB / FA`.
     pub max_steps: u32,
-    /// Artist-chosen pattern (pulses, steps) instead of the computed one.
+    /// Artist-chosen relationship: pulses `k` per cycle and the cycle's step
+    /// count `n0` on Track A's grid (cycle = n0 / FA). `None` = computed.
     pub pulses: Option<u32>,
+    pub base_steps: Option<u32>,
+    /// Bridge step count set directly (overrides `grid_offset`).
     pub steps: Option<u32>,
-    /// Rotation of E(k, n), in steps.
+    /// Cycle duration in seconds set directly (overrides n0 / FA).
+    pub cycle_seconds: Option<f64>,
+    /// Steps added to the relationship's own step count n0:
+    /// `steps = max(pulses, n0 + grid_offset)`. The cycle duration
+    /// (`n0 / FA`) and the average rate stay the same; only the step interval
+    /// changes, so the notes leave Track A's grid. Ignored when `steps` is set.
+    pub grid_offset: i32,
+    /// Rotation of the pattern, in steps (moves onsets, keeps the pulse count).
     pub rotation: i32,
+    /// Absolute phase of the bridge clock in seconds, added to the cycle
+    /// origin (which is Track B's launch). Independent of `rotation`.
+    pub phase_seconds: f64,
+    /// Seconds over which the outgoing reference hands over to the bridge
+    /// (equal-power crossfade starting at the bridge entrance).
+    pub entry_overlap: f64,
+    /// Seconds over which the bridge hands over to the incoming reference
+    /// (ending at the bridge exit). 0 = immediate handover.
+    pub exit_overlap: f64,
+    /// Optional dynamic gating of the reference layers.
+    pub gating: GatingConfig,
     /// Outgoing reference voice (Track A's selected rhythm).
     pub outgoing: VoiceConfig,
     /// Incoming reference voice (Track B's rhythm after the divider).
@@ -747,8 +787,15 @@ impl Default for SingleBridgeConfig {
             use_components: true,
             max_steps: 64,
             pulses: None,
+            base_steps: None,
             steps: None,
+            cycle_seconds: None,
+            grid_offset: 5,
             rotation: 0,
+            phase_seconds: 0.0,
+            entry_overlap: 8.0,
+            exit_overlap: 0.0,
+            gating: GatingConfig::default(),
             // Outgoing reference: C4 while Track A leads.
             outgoing: reference("Outgoing reference", 60, -0.4, 0.0, 8.0),
             // Incoming reference: C3 from Track B's launch.
@@ -828,19 +875,58 @@ impl TransitionConfig {
 
     /// The single-bridge demonstration defaults: the bridge is the primary
     /// voice, a square-wave synth on C3, playing through the whole transition.
+    /// The single-bridge demonstration, reproducing the Strudel arrangement in
+    /// cycles of four Track A beats (2 s at 120 BPM): 50 cycles in all, bridge
+    /// from cycle 8 to 42, Track A until cycle 24, Track B from cycle 28, a
+    /// 4-cycle entry overlap and an immediate exit handover. The source tracks
+    /// do not overlap: the bridge carries the music between them.
     pub fn single_bridge_demo(bpm_a: f64, bpm_b: f64) -> Self {
         let mut c = TransitionConfig::demo(bpm_a, bpm_b);
+        let cyc = if bpm_a > 0.0 { 240.0 / bpm_a } else { 2.0 };
         c.algorithm = BridgeAlgorithm::SingleEuclidean;
+        let pre = 8.0 * cyc;
+        let dur = 34.0 * cyc;
+        let tl = &mut c.timeline;
+        tl.pre_roll = pre;
+        tl.duration = dur;
+        tl.post_roll = 8.0 * cyc;
+        tl.a_transition_time = Some(pre); // Track A starts with the audition
+        tl.b_start_time = 0.0;
+        tl.b_launch = 20.0 * cyc; // cycle 28
+        tl.morph_start = 0.0;
+        tl.morph_end = dur;
+        // Track A plays until cycle 24 (a 1 s fade at its end); Track B from its launch.
+        tl.gain_a = Envelope::new(&[(-pre, 1.0), (16.0 * cyc - 1.0, 1.0), (16.0 * cyc, 0.0)]);
+        tl.gain_b = Envelope::new(&[(20.0 * cyc, 1.0)]);
         c.primary.label = "Euclidean bridge".into();
         c.primary.instrument = InstrumentSpec::square();
         c.primary.pitch = PitchSpec::Fixed { note: 48 };
         c.primary.accent_mode = AccentMode::None;
+        c.primary.auto_phase = false;
         c.primary.entrance = 0.0;
-        c.primary.exit = c.timeline.duration;
-        c.primary.fade_in = 1.0;
-        c.primary.fade_out = 2.0;
+        c.primary.exit = dur;
+        c.primary.fade_in = 0.0;
+        c.primary.fade_out = 0.0;
         c.secondary.enabled = false;
+        c.single.entry_overlap = 4.0 * cyc;
+        c.single.exit_overlap = 0.0;
+        c.single.outgoing.entrance = -pre;
+        c.single.outgoing.fade_in = 0.0;
+        c.single.outgoing.fade_out = 0.0;
+        c.single.incoming.exit = dur + 8.0 * cyc;
+        c.single.incoming.fade_in = 0.0;
+        c.single.incoming.fade_out = 0.0;
         c
+    }
+
+    /// Length of synthetic demo tracks needed by this config: Track A until its
+    /// gain envelope ends, Track B from its launch to the end of the audition.
+    pub fn demo_track_lengths(&self) -> (f64, f64) {
+        let tl = &self.timeline;
+        let a_end = tl.abs(tl.gain_a.end_of_sound().unwrap_or(tl.duration + tl.post_roll));
+        let a_len = (a_end - tl.a_time_at_timeline_zero(None).min(0.0)).max(8.0);
+        let b_len = (tl.total_duration() - tl.b_launch_abs()).max(8.0) + tl.b_start_time;
+        (a_len, b_len)
     }
 
     pub fn validate(&self) -> RbResult<()> {
@@ -953,6 +1039,10 @@ pub enum MixMode {
     Secondary,
     Bridge,
     Full,
+    /// Track A as placed, plus the bridge voice.
+    TrackABridge,
+    /// Track B as placed, plus the bridge voice.
+    TrackBBridge,
 }
 
 impl Default for MixMode {
@@ -962,8 +1052,17 @@ impl Default for MixMode {
 }
 
 impl MixMode {
-    pub const ALL: [MixMode; 7] =
-        [MixMode::TrackA, MixMode::TrackB, MixMode::Crossfade, MixMode::Primary, MixMode::Secondary, MixMode::Bridge, MixMode::Full];
+    pub const ALL: [MixMode; 9] = [
+        MixMode::TrackA,
+        MixMode::TrackB,
+        MixMode::Crossfade,
+        MixMode::Primary,
+        MixMode::Secondary,
+        MixMode::Bridge,
+        MixMode::Full,
+        MixMode::TrackABridge,
+        MixMode::TrackBBridge,
+    ];
     pub fn label(&self) -> &'static str {
         match self {
             MixMode::TrackA => "Track A alone",
@@ -973,6 +1072,8 @@ impl MixMode {
             MixMode::Secondary => "Secondary bridge alone",
             MixMode::Bridge => "Combined bridge",
             MixMode::Full => "Complete transition",
+            MixMode::TrackABridge => "Track A with the bridge",
+            MixMode::TrackBBridge => "Track B with the bridge",
         }
     }
     pub fn name(&self) -> &'static str {
@@ -984,6 +1085,8 @@ impl MixMode {
             MixMode::Secondary => "secondary",
             MixMode::Bridge => "bridge",
             MixMode::Full => "full",
+            MixMode::TrackABridge => "track_a_bridge",
+            MixMode::TrackBBridge => "track_b_bridge",
         }
     }
     pub fn from_name(n: &str) -> Option<MixMode> {

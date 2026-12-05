@@ -254,6 +254,7 @@ pub fn generate_candidates(a: &AnalysisResult, b: &AnalysisResult, base: &Transi
             breakdown,
             relationship: Some(rel),
             config,
+            metrics: None,
         });
     }
     out

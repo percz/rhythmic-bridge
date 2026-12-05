@@ -193,6 +193,7 @@ pub fn compose(
         secondary_actual_ratio,
         notes,
         single: None,
+        gated: Vec::new(),
     };
     for n in plan_nudges(&plan) {
         plan.notes.push(n.note_line());
