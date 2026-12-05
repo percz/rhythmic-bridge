@@ -47,19 +47,23 @@ void main() {
     await _until(tester, () => engine.plan != null && engine.busy == null);
     expect(engine.initError, isNull);
     final plan = engine.plan!;
-    expect(plan.totalDuration, closeTo(32, 0.01));
-    expect((plan.primary.cycles.first.pulses, plan.primary.cycles.first.steps), (12, 16));
-    expect((plan.primary.cycles.last.pulses, plan.primary.cycles.last.steps), (8, 16));
+    expect(plan.totalDuration, closeTo(100, 0.01));
+    // The default single bridge: E(17,41) throughout, 6 s cycles.
+    expect(
+      plan.primary.cycles.every((c) => c.pulses == 17 && c.steps == 41 && (c.duration - 6).abs() < 1e-6),
+      isTrue,
+      reason: plan.primary.cycles.map((c) => '${c.pattern.describe()} ${c.duration.toStringAsFixed(4)}').join(', '),
+    );
     await tester.pump(const Duration(milliseconds: 300));
     await _shot(tester, 'app_start');
 
     // Playback: the transport clock advances.
     if (engine.hasAudioDevice) {
-      await engine.seek(12);
+      await engine.seek(19);
       await engine.play();
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 1500)));
       await tester.pump();
-      expect(clock.value.seconds, greaterThan(12.5));
+      expect(clock.value.seconds, greaterThan(19.5));
       await _shot(tester, 'app_playing_1');
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 1000)));
       await tester.pump();
@@ -78,10 +82,10 @@ void main() {
     // A config edit recomposes the plan.
     await engine.setDemo(bpmA: 120, bpmB: 180);
     await _until(tester, () => engine.busy == null && engine.plan != null);
-    expect(engine.plan!.freqB, closeTo(6.0, 1e-6));
+    expect(engine.plan!.freqB, closeTo(3.0, 1e-6)); // 180 BPM eighths ÷ 2
 
     // Every audition mix renders.
-    for (final m in ['track_a', 'track_b', 'crossfade', 'primary', 'secondary', 'bridge', 'full']) {
+    for (final m in ['track_a', 'track_b', 'crossfade', 'primary', 'secondary', 'bridge', 'full', 'track_a_bridge', 'track_b_bridge']) {
       await engine.setMix(m);
       expect(engine.lastError, isNull, reason: m);
     }
@@ -92,7 +96,9 @@ void main() {
     expect((r['files'] as List).length, greaterThan(8));
     for (final f in [
       'Bridge_01_Primary.mid',
-      'Bridge_02_Counter.wav',
+      'Bridge_01_Primary.wav',
+      'Reference_Outgoing.mid',
+      'Generated_Layer.wav',
       'bridge_manifest.json',
       'strudel/bridge.strudel.js',
       'klang/Bridge_Sequence.k',

@@ -9,7 +9,12 @@ import '../theme.dart';
 /// share the bridge grid, which is the point). Absolute view: ±2 s around
 /// the display time on one time axis, every event as a tick.
 class LinearSequencerPainter extends CustomPainter {
-  LinearSequencerPainter({required this.time, required this.plan, required this.absolute, required this.window});
+  LinearSequencerPainter({required this.time, required this.plan, required this.absolute, required this.window, this.rows = allRows});
+
+  /// Rows shown; the single bridge has no counter voice.
+  final List<VoiceId> rows;
+  static const singleRows = [VoiceId.sourceA, VoiceId.primary, VoiceId.sourceB];
+  static List<VoiceId> rowsFor(TransitionPlan plan) => plan.single != null ? singleRows : allRows;
 
   final double time;
   final TransitionPlan plan;
@@ -18,7 +23,7 @@ class LinearSequencerPainter extends CustomPainter {
   /// (start, end) of the displayed window in timeline seconds.
   final (double, double) window;
 
-  static const rows = [VoiceId.sourceA, VoiceId.primary, VoiceId.secondary, VoiceId.sourceB];
+  static const allRows = [VoiceId.sourceA, VoiceId.primary, VoiceId.secondary, VoiceId.sourceB];
 
   static Color colorOf(VoiceId v) => switch (v) {
     VoiceId.sourceA => RbColors.trackA,

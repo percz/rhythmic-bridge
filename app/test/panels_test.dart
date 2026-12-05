@@ -16,7 +16,7 @@ import 'support/fixtures.dart';
 void main() {
   testWidgets('transport bar shows the plan duration', (tester) async {
     await pumpPanel(tester, const SizedBox(height: 60, child: TransportBar()));
-    expect(find.textContaining('0:32.000'), findsOneWidget);
+    expect(find.textContaining('1:40.000'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -25,13 +25,12 @@ void main() {
     final engine = fixtureEngine();
     final plan = engine.plan!;
     await pumpPanel(tester, const RhythmCenterPanel(), engine: engine, clock: clock);
-    // No audio device: the default display time is the morph start, inside an E(12,16) cycle.
-    expect(find.text('E(12,16)'), findsWidgets);
+    // The single bridge readout shows the actual pattern.
+    expect(find.text('E(17,41)'), findsWidgets);
     final ex = tester.takeException();
     expect(ex, isNull, reason: ex is FlutterError ? ex.toStringDeep() : ex?.toString());
     // Drag the scrubber far right: the last cycle (E(8,16)) is shown.
-    final last = plan.primary.cycles.last;
-    expect(last.pattern.describe(), 'E(8,16)');
+    expect(plan.primary.cycles.last.pattern.describe(), 'E(17,41)');
   });
 
   testWidgets('candidates panel lists the fixture candidates', (tester) async {
@@ -65,7 +64,8 @@ void main() {
 
   testWidgets('timeline renders the fixture plan', (tester) async {
     await pumpPanel(tester, const SizedBox(width: 1000, height: 250, child: TransitionTimelinePanel()));
-    expect(find.text('Morph'), findsOneWidget);
+    expect(find.text('Cycles'), findsOneWidget);
+    expect(find.text('References'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -78,16 +78,15 @@ void main() {
       size: const Size(1440, 2700),
     );
     expect(tester.takeException(), isNull);
-    // Pulses override (+) in automatic mode.
+    // Single bridge controls: the first stepper is Track A's subdivision.
     await tester.tap(find.byIcon(Icons.add).first);
     await tester.pump();
-    expect((engine.config['primary'] as Map)['pulses_override'], isNotNull);
-    // Counter ratio preset on the secondary tab.
-    await tester.tap(find.text('Secondary').first);
+    expect((engine.config['single'] as Map)['subdivision_a'], 4);
+    expect(find.text('Grid offset'), findsOneWidget);
+    // A relationship chip sets pulses and base steps together.
+    await tester.tap(find.text('8/17 0.3%'));
     await tester.pump();
-    await tester.tap(find.text('1:2'));
-    await tester.pump();
-    expect((engine.config['counter'] as Map)['ratio'], {'num': 1, 'den': 2});
+    expect(((engine.config['single'] as Map)['pulses'], (engine.config['single'] as Map)['base_steps']), (8, 17));
     await tester.pump(const Duration(milliseconds: 200));
   });
 

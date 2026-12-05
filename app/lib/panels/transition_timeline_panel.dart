@@ -42,6 +42,18 @@ class _TransitionTimelinePanelState extends State<TransitionTimelinePanel> {
     final pre = _num(tl, 'pre_roll', 8);
     final p = (e.config['primary'] as Map?) ?? const {};
     final s = (e.config['secondary'] as Map?) ?? const {};
+    if ((e.config['algorithm'] ?? 'single_euclidean') == 'single_euclidean') {
+      final sc = (e.config['single'] as Map?) ?? const {};
+      final start = pre + _num(p, 'entrance', 0), end = pre + _num(p, 'exit', 16);
+      return [
+        TimelineHandle('primary.entrance', start, 2),
+        TimelineHandle('primary.exit', end, 2),
+        TimelineHandle('single.entry_overlap', start + _num(sc, 'entry_overlap', 8), 3),
+        TimelineHandle('single.exit_overlap', end - _num(sc, 'exit_overlap', 0), 3),
+        TimelineHandle('timeline.b_launch', pre + _num(tl, 'b_launch', 12), 1),
+        for (final (i, g) in _gain(e, 'gain_a', pre).indexed) TimelineHandle('gain_a.$i', g.$1, 0, gain: g.$2),
+      ];
+    }
     return [
       TimelineHandle('primary.entrance', pre + _num(p, 'entrance', 0), 2),
       TimelineHandle('primary.exit', pre + _num(p, 'exit', 16), 2),
@@ -84,6 +96,14 @@ class _TransitionTimelinePanelState extends State<TransitionTimelinePanel> {
       }
       return;
     }
+    if (parts[0] == 'single') {
+      // Overlap handles: the distance from the bridge entrance / to the bridge exit.
+      final p = (e.config['primary'] as Map?) ?? const {};
+      final start = _num(p, 'entrance', 0), end = _num(p, 'exit', 16);
+      final v = parts[1] == 'entry_overlap' ? rel - start : end - rel;
+      e.setConfigValue(['single', parts[1]], v.clamp(0.0, (end - start).clamp(0.0, double.infinity)));
+      return;
+    }
     e.setConfigValue([parts[0], parts[1]], clampHandle(h.id, rel, e.config));
   }
 
@@ -119,7 +139,7 @@ class _TransitionTimelinePanelState extends State<TransitionTimelinePanel> {
             child: Column(
               children: [
                 const SizedBox(height: TimelineLanes.ruler),
-                for (final (i, n) in TimelineLanes.names.indexed)
+                for (final (i, n) in TimelineLanes.namesFor(plan).indexed)
                   Expanded(
                     child: Align(
                       alignment: Alignment.centerLeft,

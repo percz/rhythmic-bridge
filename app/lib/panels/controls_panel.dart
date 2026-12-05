@@ -6,6 +6,7 @@ import '../model/models.dart';
 import '../util/format.dart';
 import '../util/timeline_limits.dart';
 import '../widgets/controls_fields.dart';
+import '../widgets/controls_single.dart';
 import '../widgets/panel_frame.dart';
 
 const _rhythmTypes = [
@@ -86,6 +87,17 @@ class _ControlsPanelState extends State<ControlsPanel> {
   Widget build(BuildContext context) {
     final e = context.watch<EngineController>();
     if (e.config.isEmpty) return const PanelFrame(title: 'Musical controls', child: SizedBox());
+    if ((e.config['algorithm'] ?? 'single_euclidean') == 'single_euclidean') {
+      return PanelFrame(
+        title: 'Musical controls',
+        child: ListView(
+          children: [
+            AlgorithmSwitch(e: e),
+            SingleBridgeControls(e: e),
+          ],
+        ),
+      );
+    }
     final locks = _m(e.config['locks']);
     final v = _m(e.config[_voice]);
     void setV(Map<String, dynamic> patch) => e.patchConfig({_voice: patch});
@@ -96,6 +108,7 @@ class _ControlsPanelState extends State<ControlsPanel> {
       title: 'Musical controls',
       child: ListView(
         children: [
+          AlgorithmSwitch(e: e),
           Row(
             children: [
               Expanded(

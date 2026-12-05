@@ -16,6 +16,8 @@ class TimelineScale {
 class TimelineLanes {
   static const ruler = 16.0;
   static const names = ['Track A', 'Track B', 'Primary', 'Secondary', 'Morph'];
+  static const singleNames = ['Track A', 'Track B', 'Bridge', 'References', 'Cycles'];
+  static List<String> namesFor(TransitionPlan? p) => p?.single != null ? singleNames : names;
   static double laneH(double h) => (h - ruler) / names.length;
   static double top(int lane, double h) => ruler + lane * laneH(h);
 }
@@ -62,7 +64,18 @@ class TimelinePainter extends CustomPainter {
     final launch = plan.markers.where((m) => m.label == 'Track B launch').map((m) => m.time).firstOrNull ?? 0;
     _envelope(canvas, s, 1, lh, gainB, RbColors.trackB, launch);
     _voice(canvas, s, 2, lh, plan.primary, RbColors.primary, windows.$1);
-    _voice(canvas, s, 3, lh, plan.secondary, RbColors.secondary, windows.$2);
+    if (plan.single != null) {
+      // Reference layers: outgoing (cyan) and incoming (purple); gated notes as faint ticks.
+      _voice(canvas, s, 3, lh, plan.sourceA, RbColors.trackA, (0, 0));
+      _voice(canvas, s, 3, lh, plan.sourceB, RbColors.trackB, (0, 0));
+      final top = TimelineLanes.top(3, size.height);
+      final faint = Paint()..color = RbColors.textFaint;
+      for (final g in plan.gated) {
+        canvas.drawLine(Offset(s.x(g.time), top + lh - 3), Offset(s.x(g.time), top + lh - 7), faint);
+      }
+    } else {
+      _voice(canvas, s, 3, lh, plan.secondary, RbColors.secondary, windows.$2);
+    }
     _morph(canvas, s, 4, lh);
     // Stage labels alternate between two rows so neighbours never collide.
     final stages = plan.markers.where((m) => m.kind == 'stage').toList();

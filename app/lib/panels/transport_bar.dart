@@ -12,10 +12,12 @@ const _mixes = <(String, String)>[
   ('track_a', 'Track A'),
   ('track_b', 'Track B'),
   ('crossfade', 'Crossfade'),
-  ('primary', 'Primary'),
-  ('secondary', 'Secondary'),
-  ('bridge', 'Bridge'),
+  ('primary', 'Bridge alone'),
+  ('secondary', 'Counter alone'),
+  ('bridge', 'Generated layer'),
   ('full', 'Full transition'),
+  ('track_a_bridge', 'Track A + bridge'),
+  ('track_b_bridge', 'Track B + bridge'),
 ];
 
 const _presets = <(double, double)>[(120, 95), (120, 145), (120, 170), (120, 180), (120, 200)];

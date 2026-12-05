@@ -14,6 +14,9 @@ const _categoryLabels = {
   'phrase_duration': 'Common phrase duration',
   'minimal_percussive': 'Minimal percussive bridge',
   'manual': 'Manual',
+  'grid_variation': 'Independent grid',
+  'rotation_variation': 'Rotation',
+  'shorter_relationship': 'Shorter relationship',
 };
 
 const _featureColors = {

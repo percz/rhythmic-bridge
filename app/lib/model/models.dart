@@ -236,6 +236,55 @@ class Marker {
   factory Marker.fromJson(Map<String, dynamic> j) => Marker(time: _d(j['time']), label: _s(j['label']), kind: _s(j['kind']));
 }
 
+/// The single Euclidean bridge that was computed (engine `SingleBridgeSummary`).
+class SingleBridge {
+  const SingleBridge(this.raw);
+  final Map<String, dynamic> raw;
+  double _n(String k) => (raw[k] as num?)?.toDouble() ?? 0;
+  double get freqA => _n('freq_a');
+  double get freqBRaw => _n('freq_b_raw');
+  double get freqB => _n('freq_b');
+  int get pulses => _n('pulses').toInt();
+  int get steps => _n('steps').toInt();
+  int get baseSteps => _n('base_steps').toInt();
+  int get gridOffset => _n('grid_offset').toInt();
+  int get rotation => _n('rotation').toInt();
+  int get divider => _n('incoming_divider').toInt();
+  int? get subdivisionA => (raw['subdivision_a'] as num?)?.toInt();
+  int? get subdivisionB => (raw['subdivision_b'] as num?)?.toInt();
+  double get cycleSeconds => _n('cycle_seconds');
+  double get stepSeconds => _n('step_seconds');
+  double get bridgeHz => _n('bridge_hz');
+  double get error => _n('error');
+  bool get exact => raw['exact'] == true;
+  double get cycleOrigin => _n('cycle_origin');
+  double get phaseSeconds => _n('phase_seconds');
+  double get clockAOrigin => _n('clock_a_origin');
+  double get clockBOrigin => _n('clock_b_origin');
+  String get explanation => raw['explanation']?.toString() ?? '';
+
+  /// `(pulses, steps, relative error)` of the shorter relationships.
+  List<(int, int, double)> get approximations => [
+    for (final a in (raw['approximations'] as List? ?? const []))
+      (((a as Map)['pulses'] as num).toInt(), (a['steps'] as num).toInt(), (a['error'] as num).toDouble()),
+  ];
+
+  /// Ticks of the clock `origin + k / freq` inside [t0, t1).
+  static List<double> ticks(double origin, double freq, double t0, double t1) {
+    if (freq <= 0 || t1 <= t0) return const [];
+    final p = 1 / freq;
+    var k = ((t0 - origin) / p).ceil();
+    final out = <double>[];
+    while (true) {
+      final t = origin + k * p;
+      if (t >= t1 || out.length > 4096) break;
+      out.add(t);
+      k++;
+    }
+    return out;
+  }
+}
+
 /// The complete generated transition (engine `TransitionPlan`).
 class TransitionPlan {
   const TransitionPlan({
@@ -252,6 +301,8 @@ class TransitionPlan {
     required this.secondaryActualRatio,
     required this.notes,
     required this.raw,
+    this.single,
+    this.gated = const [],
   });
   final Map<String, dynamic> config;
   final Map<VoiceId, VoiceEvents> voices;
@@ -265,6 +316,10 @@ class TransitionPlan {
   final double freqB;
   final double? secondaryActualRatio;
   final List<String> notes;
+  final SingleBridge? single;
+
+  /// Reference notes skipped by dynamic gating (never played).
+  final List<NoteEvent> gated;
   final Map<String, dynamic> raw;
 
   VoiceEvents get primary => voices[VoiceId.primary] ?? VoiceEvents.empty;
@@ -310,6 +365,8 @@ class TransitionPlan {
       secondaryActualRatio: j['secondary_actual_ratio'] is num ? _d(j['secondary_actual_ratio']) : null,
       notes: (j['notes'] as List? ?? const []).map((e) => e.toString()).toList(),
       raw: j,
+      single: j['single'] is Map ? SingleBridge((j['single'] as Map).cast<String, dynamic>()) : null,
+      gated: (j['gated'] as List? ?? const []).map((e) => NoteEvent.fromJson(e as Map<String, dynamic>)).toList(),
     );
   }
 }

@@ -7,6 +7,7 @@ import '../model/models.dart';
 import '../painters/circular_euclid_painter.dart';
 import '../painters/linear_sequencer_painter.dart';
 import '../painters/morph_painter.dart';
+import '../widgets/centre_single.dart';
 import '../theme.dart';
 import '../util/format.dart';
 import '../widgets/panel_frame.dart';
@@ -142,45 +143,52 @@ class _RhythmCenterPanelState extends State<RhythmCenterPanel> {
                 child: Row(
                   children: [
                     Expanded(
-                      child: _Rings(
-                        plan: plan,
-                        time: t,
-                        primary: p,
-                        secondary: s,
-                        e: e,
-                        onTap: (v, i, accent) {
-                          final c = v == VoiceId.primary ? p : s;
-                          if (c != null) _toggleStep(e, c, v, i, accent: accent);
-                        },
-                      ),
+                      child: plan.single != null
+                          ? SingleRings(plan: plan, single: plan.single!, time: t, cycle: p)
+                          : _Rings(
+                              plan: plan,
+                              time: t,
+                              primary: p,
+                              secondary: s,
+                              e: e,
+                              onTap: (v, i, accent) {
+                                final c = v == VoiceId.primary ? p : s;
+                                if (c != null) _toggleStep(e, c, v, i, accent: accent);
+                              },
+                            ),
                     ),
                     SizedBox(
                       width: 190,
-                      child: _Readout(p: p, s: s, m: m, ratio: plan.secondaryActualRatio, t: t),
+                      child: plan.single != null
+                          ? SingleReadout(single: plan.single!, cycle: p, t: t)
+                          : _Readout(p: p, s: s, m: m, ratio: plan.secondaryActualRatio, t: t),
                     ),
                   ],
                 ),
               ),
-              _EditRow(
-                voice: _editVoice,
-                cycle: edit,
-                rhythmType: ((_voiceCfg(e, _editVoice)['rhythm'] as Map?)?['type'] ?? 'auto_euclidean').toString(),
-                onVoice: (v) => setState(() => _editVoice = v),
-                onChange: (k, n, r) => edit == null ? null : _setEuclid(e, _editVoice, edit, pulses: k, steps: n, rotation: r),
-                onPreset: (k, n) => e.patchConfig({
-                  _key(_editVoice): {
-                    'rhythm': {'type': 'fixed_euclidean', 'pulses': k, 'steps': n, 'rotation': 0},
-                  },
-                }),
-                onAuto: () => e.patchConfig({
-                  _key(_editVoice): {
-                    'rhythm': {'type': 'auto_euclidean'},
-                    'pulses_override': null,
-                    'steps_override': null,
-                    'rotation': 0,
-                  },
-                }),
-              ),
+              if (plan.single != null)
+                SingleEditRow(e: e, single: plan.single!)
+              else
+                _EditRow(
+                  voice: _editVoice,
+                  cycle: edit,
+                  rhythmType: ((_voiceCfg(e, _editVoice)['rhythm'] as Map?)?['type'] ?? 'auto_euclidean').toString(),
+                  onVoice: (v) => setState(() => _editVoice = v),
+                  onChange: (k, n, r) => edit == null ? null : _setEuclid(e, _editVoice, edit, pulses: k, steps: n, rotation: r),
+                  onPreset: (k, n) => e.patchConfig({
+                    _key(_editVoice): {
+                      'rhythm': {'type': 'fixed_euclidean', 'pulses': k, 'steps': n, 'rotation': 0},
+                    },
+                  }),
+                  onAuto: () => e.patchConfig({
+                    _key(_editVoice): {
+                      'rhythm': {'type': 'auto_euclidean'},
+                      'pulses_override': null,
+                      'steps_override': null,
+                      'rotation': 0,
+                    },
+                  }),
+                ),
               const SizedBox(height: 4),
               Expanded(
                 flex: 2,
@@ -424,7 +432,7 @@ class _Linear extends StatelessWidget {
           width: 70,
           child: Column(
             children: [
-              for (final v in LinearSequencerPainter.rows)
+              for (final v in LinearSequencerPainter.rowsFor(plan))
                 Expanded(
                   child: Align(
                     alignment: Alignment.centerLeft,
@@ -437,7 +445,13 @@ class _Linear extends StatelessWidget {
         Expanded(
           child: RepaintBoundary(
             child: CustomPaint(
-              painter: LinearSequencerPainter(time: time, plan: plan, absolute: absolute, window: window),
+              painter: LinearSequencerPainter(
+                time: time,
+                plan: plan,
+                absolute: absolute,
+                window: window,
+                rows: LinearSequencerPainter.rowsFor(plan),
+              ),
               size: Size.infinite,
             ),
           ),
@@ -446,7 +460,7 @@ class _Linear extends StatelessWidget {
           width: 170,
           child: Column(
             children: [
-              for (final v in LinearSequencerPainter.rows)
+              for (final v in LinearSequencerPainter.rowsFor(plan))
                 Expanded(
                   child: Align(
                     alignment: Alignment.centerRight,

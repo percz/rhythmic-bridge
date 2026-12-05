@@ -289,7 +289,7 @@ class _SourceTrackPanelState extends State<SourceTrackPanel> {
                     padding: const EdgeInsets.symmetric(horizontal: 4),
                     color:
                         selP == c.id ||
-                            (selP == null && drivingHz != null && (c.frequencyHz - drivingHz).abs() < 1e-6 && c.harmonicOf == null)
+                            (selP == null && e.plan?.single == null && drivingHz != null && (c.frequencyHz - drivingHz).abs() < 1e-6 && c.harmonicOf == null)
                         ? _color.withValues(alpha: 0.18)
                         : null,
                     child: Row(
