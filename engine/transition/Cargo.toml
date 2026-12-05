@@ -10,5 +10,6 @@ rb-rhythm.workspace = true
 rb-sequencer.workspace = true
 rb-synthesis.workspace = true
 serde.workspace = true
+
+[dev-dependencies]
 serde_json.workspace = true
-thiserror.workspace = true

@@ -1,2 +1,29 @@
-//! Placeholder; implemented by the crate owner.
-pub use rb_core;
+//! `rb-transition`: turns two analyses into music. It compares the rhythmic
+//! components of both tracks ([`relationships`]), proposes musically distinct
+//! candidates ([`generate_candidates`]) and composes the complete
+//! [`TransitionPlan`](rb_core::TransitionPlan) for a configuration
+//! ([`compose`]) using `rb-rhythm` and `rb-sequencer`.
+//!
+//! All plan times are audition-timeline seconds (`docs/ARCHITECTURE.md` §2).
+
+// `!(x > 0.0)` is deliberate: it is true for NaN (see rb-core).
+#![allow(clippy::neg_cmp_op_on_partial_ord)]
+
+pub mod candidates;
+pub mod compose;
+pub mod known;
+pub mod mapping;
+pub mod nudges;
+pub mod relationships;
+pub mod scoring;
+
+pub use candidates::{generate_candidates, CandidateOptions};
+pub use compose::{compose, summarize};
+pub use known::known_demo_analyses;
+pub use mapping::{resolve_source, ResolvedSource};
+pub use nudges::{plan_nudges, NudgeSuggestion};
+pub use relationships::relationships;
+pub use scoring::{key_compatibility, rhythmic_score, score_relationship};
+
+/// Minimum confidence for a component to be chosen automatically.
+pub const CONFIDENT: f64 = 0.3;
