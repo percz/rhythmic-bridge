@@ -1,0 +1,178 @@
+Rhythmic Bridge demo: 120.0 → 170.0 BPM, 32 s tracks, auto analysis
+[time] generate demo tracks: 123 ms
+[time] analyse Track A: 49 ms
+[time] analyse Track B: 72 ms
+using analysed BPMs 120.00 → 170.00 (demo was generated at 120.0 → 170.0)
+
+== Track A analysis (audio analysis) ==
+region 0.00–24.00 s
+BPM estimate 120.00 (confidence 0.34)
+key estimate E minor
+id               band             Hz period ms phase s    str   conf  relation                     harmonic_of
+a_mid_0          mid           4.000     250.0   0.024   1.00   1.00  eighth notes                 
+a_bass_0         bass          4.000     250.0   0.010   0.60   1.00  eighth notes                 
+a_synth_0        synth         4.000     250.0   0.015   0.55   1.00  eighth notes                 
+a_bass_1         bass          6.000     166.7   0.006   0.52   1.00  eighth-note triplets         
+a_bass_2         bass          2.000     500.0   0.004   0.50   1.00  quarter notes (the beat)     
+a_kick_0         kick          2.000     500.0   0.033   0.37   1.00  quarter notes (the beat)     
+a_kick_1         kick          4.000     250.0   0.018   0.30   1.00  eighth notes                 a_kick_0
+a_synth_1        synth         1.000    1000.0   0.528   0.30   1.00  half notes (every 2 beats)   
+a_bass_3         bass         12.000      83.3   0.013   0.29   1.00  sixteenth-note triplets      a_bass_0
+a_mid_1          mid           8.000     125.0   0.026   0.33   0.83  sixteenth notes              a_mid_0
+a_synth_2        synth         8.000     125.0   0.016   0.27   1.00  sixteenth notes              a_synth_0
+a_transient_0    transient     1.000    1000.0   0.515   0.27   1.00  half notes (every 2 beats)   
+a_hats_0         hats          1.000    1000.0   0.512   0.20   1.00  half notes (every 2 beats)   
+a_synth_3        synth         2.000     500.0   0.024   0.21   0.93  quarter notes (the beat)     a_synth_1
+a_mid_2          mid          12.000      83.3   0.021   0.25   0.62  sixteenth-note triplets      a_mid_0
+a_transient_1    transient     2.000     500.0   0.013   0.13   1.00  quarter notes (the beat)     a_transient_0
+a_transient_2    transient     4.000     250.0   0.015   0.13   1.00  eighth notes                 a_transient_0
+a_transient_3    transient     3.000     333.3   0.182   0.13   1.00  dotted eighths against the beat (3 per 2 beats) a_transient_0
+a_kick_2         kick          6.000     166.7   0.025   0.14   0.90  eighth-note triplets         a_kick_0
+a_hats_1         hats          2.000     500.0   0.010   0.10   1.00  quarter notes (the beat)     a_hats_0
+a_kick_3         kick          8.000     125.0   0.021   0.12   0.79  sixteenth notes              a_kick_0
+a_hats_2         hats          3.000     333.3   0.181   0.09   1.00  dotted eighths against the beat (3 per 2 beats) a_hats_0
+a_hats_3         hats          4.000     250.0   0.016   0.09   1.00  eighth notes                 a_hats_0
+a_mid_3          mid           6.000     166.7   0.007   0.15   0.37  eighth-note triplets         
+
+== Track B analysis (audio analysis) ==
+region 0.00–32.00 s
+BPM estimate 170.00 (confidence 0.16)
+key estimate D minor
+id               band             Hz period ms phase s    str   conf  relation                     harmonic_of
+b_synth_0        synth         5.667     176.5   0.012   1.00   1.00  eighth notes                 
+b_transient_0    transient     1.417     705.9   0.411   0.57   1.00  half notes (every 2 beats)   
+b_transient_1    transient     5.667     176.5   0.016   0.56   1.00  eighth notes                 b_transient_0
+b_bass_0         bass          5.667     176.5   0.009   0.46   1.00  eighth notes                 
+b_hats_0         hats          5.667     176.5   0.013   0.43   1.00  eighth notes                 
+b_synth_1        synth        11.333      88.2   0.011   0.42   1.00  sixteenth notes              b_synth_0
+b_mid_0          mid           5.667     176.5   0.014   0.42   1.00  eighth notes                 
+b_synth_2        synth         1.417     705.8   0.374   0.39   0.98  half notes (every 2 beats)   
+b_bass_1         bass          3.542     282.4   0.034   0.32   1.00  5 per 4 beats                
+b_bass_2         bass          2.125     470.6   0.458   0.31   1.00  dotted eighths               
+b_transient_2    transient    11.333      88.2   0.015   0.28   1.00  sixteenth notes              b_transient_0
+b_bass_3         bass         11.333      88.2   0.008   0.27   1.00  sixteenth notes              b_bass_0
+b_kick_0         kick          3.542     282.3   0.040   0.26   1.00  5 per 4 beats                
+b_transient_3    transient     4.250     235.3   0.139   0.26   1.00  dotted eighths against the beat (3 per 2 beats) b_transient_0
+b_synth_3        synth         2.834     352.9   0.019   0.31   0.76  quarter notes (the beat)     b_synth_2
+b_kick_1         kick          5.667     176.5   0.008   0.21   1.00  eighth notes                 
+b_kick_2         kick          7.792     128.3   0.004   0.20   1.00  2.75 pulses per beat         
+b_mid_1          mid          11.333      88.2   0.013   0.19   1.00  sixteenth notes              b_mid_0
+b_kick_3         kick          2.125     470.6   0.464   0.19   1.00  dotted eighths               
+b_mid_2          mid           3.542     282.4   0.037   0.16   0.97  5 per 4 beats                
+b_mid_3          mid           2.125     470.7   0.457   0.15   0.90  dotted eighths               
+b_hats_1         hats         11.333      88.2   0.012   0.15   0.89  sixteenth notes              b_hats_0
+b_hats_2         hats          1.417     705.9   0.453   0.11   0.64  half notes (every 2 beats)   
+b_hats_3         hats          0.708    1413.3   1.231   0.07   0.44  one per bar (4 beats)        
+
+== Relationships (top 8) ==
+0.792  a_bass_1 ↔ b_hats_0  6.000 → 5.667 Hz  ratio 0.944 (≈1:1 dev 0.082)
+       Track A contains a 6.00 Hz repeating component in the bass band (eighth-note triplets at 120 BPM). Track B contains a 5.67 Hz repeating component in the hats band (eighth notes at 170 BPM). The primary voice changes its average frequency by 5.6 %. Phrases align: 12 beats at 120 BPM last 6.000 s and 17 beats at 170 BPM last 6.000 s.
+0.787  a_kick_0 ↔ b_bass_2  2.000 → 2.125 Hz  ratio 1.062 (≈1:1 dev 0.087)
+       Track A contains a 2.00 Hz repeating component in the kick band (quarter notes (the beat) at 120 BPM). Track B contains a 2.12 Hz repeating component in the bass band (dotted eighths at 170 BPM). The primary voice changes its average frequency by 6.2 %. Phrases align: 12 beats at 120 BPM last 6.000 s and 17 beats at 170 BPM last 6.000 s.
+0.780  a_bass_1 ↔ b_mid_0  6.000 → 5.667 Hz  ratio 0.944 (≈1:1 dev 0.082)
+       Track A contains a 6.00 Hz repeating component in the bass band (eighth-note triplets at 120 BPM). Track B contains a 5.67 Hz repeating component in the mid band (eighth notes at 170 BPM). The primary voice changes its average frequency by 5.6 %. Phrases align: 12 beats at 120 BPM last 6.000 s and 17 beats at 170 BPM last 6.000 s.
+0.779  a_bass_1 ↔ b_bass_0  6.000 → 5.667 Hz  ratio 0.944 (≈1:1 dev 0.082)
+       Track A contains a 6.00 Hz repeating component in the bass band (eighth-note triplets at 120 BPM). Track B contains a 5.67 Hz repeating component in the bass band (eighth notes at 170 BPM). The primary voice changes its average frequency by 5.6 %. Phrases align: 12 beats at 120 BPM last 6.000 s and 17 beats at 170 BPM last 6.000 s.
+0.750  a_bass_2 ↔ b_bass_2  2.000 → 2.125 Hz  ratio 1.062 (≈1:1 dev 0.087)
+       Track A contains a 2.00 Hz repeating component in the bass band (quarter notes (the beat) at 120 BPM). Track B contains a 2.12 Hz repeating component in the bass band (dotted eighths at 170 BPM). The primary voice changes its average frequency by 6.2 %. Phrases align: 12 beats at 120 BPM last 6.000 s and 17 beats at 170 BPM last 6.000 s.
+0.723  a_kick_0 ↔ b_mid_3  2.000 → 2.125 Hz  ratio 1.062 (≈1:1 dev 0.087)
+       Track A contains a 2.00 Hz repeating component in the kick band (quarter notes (the beat) at 120 BPM). Track B contains a 2.12 Hz repeating component in the mid band (dotted eighths at 170 BPM). The primary voice changes its average frequency by 6.2 %. Phrases align: 12 beats at 120 BPM last 6.000 s and 17 beats at 170 BPM last 6.000 s.
+0.707  a_kick_0 ↔ b_kick_3  2.000 → 2.125 Hz  ratio 1.063 (≈1:1 dev 0.087)
+       Track A contains a 2.00 Hz repeating component in the kick band (quarter notes (the beat) at 120 BPM). Track B contains a 2.13 Hz repeating component in the kick band (dotted eighths at 170 BPM). The primary voice changes its average frequency by 6.3 %. Phrases align: 12 beats at 120 BPM last 6.000 s and 17 beats at 170 BPM last 6.000 s.
+0.699  a_bass_1 ↔ b_synth_0  6.000 → 5.667 Hz  ratio 0.944 (≈1:1 dev 0.082)
+       Track A contains a 6.00 Hz repeating component in the bass band (eighth-note triplets at 120 BPM). Track B contains a 5.67 Hz repeating component in the synth band (eighth notes at 170 BPM). The primary voice changes its average frequency by 5.6 %. Phrases align: 12 beats at 120 BPM last 6.000 s and 17 beats at 170 BPM last 6.000 s.
+
+== Candidates ==
+cand_1  [ClosestFrequency] Closest secondary frequency: 6.00 Hz → 5.67 Hz  score 0.699 (heuristic; weights rhythmic 0.39, phase 0.28, accent 0.17, energy 0.17)
+       Track A contains a 6.00 Hz repeating component in the bass band (eighth-note triplets at 120 BPM). Track B contains a 5.67 Hz repeating component in the synth band (eighth notes at 170 BPM). The primary voice changes its average frequency by 5.6 %. Phrases align: 12 beats at 120 BPM last 6.000 s and 17 beats at 170 BPM last 6.000 s. The secondary voice (hi-hat) plays a 2:3 counter-rhythm on the same grid, rotated by 2 steps.
+cand_2  [PhaseCompatible] Strongest phase-compatible: 6.00 Hz → 5.67 Hz  score 0.792 (heuristic; weights rhythmic 0.39, phase 0.28, accent 0.17, energy 0.17)
+       Track A contains a 6.00 Hz repeating component in the bass band (eighth-note triplets at 120 BPM). Track B contains a 5.67 Hz repeating component in the hats band (eighth notes at 170 BPM). The primary voice changes its average frequency by 5.6 %. Phrases align: 12 beats at 120 BPM last 6.000 s and 17 beats at 170 BPM last 6.000 s. Its evenly spaced pulses sit on Track A's grid at the start and on Track B's grid at the end. The secondary voice (hi-hat) plays a 1:2 counter-rhythm on the same grid, rotated by 1 steps.
+cand_3  [Polyrhythmic] Polyrhythmic relationship: 1.00 Hz → 1.42 Hz  score 0.617 (heuristic; weights rhythmic 0.39, phase 0.28, accent 0.17, energy 0.17)
+       Track A contains a 1.00 Hz repeating component in the synth band (half notes (every 2 beats) at 120 BPM). Track B contains a 1.42 Hz repeating component in the transient band (half notes (every 2 beats) at 170 BPM). The primary voice changes its average frequency by 41.7 %. The two rhythms sit close to a 5:7 relationship. Phrases align: 12 beats at 120 BPM last 6.000 s and 17 beats at 170 BPM last 6.000 s. The secondary voice (metallic fm percussion) runs its own clock at 7:5 of the primary frequency, so the two voices state the polyrhythm.
+cand_4  [PhraseDuration] Common phrase duration: 6.00 Hz → 5.67 Hz  score 0.699 (heuristic; weights rhythmic 0.39, phase 0.28, accent 0.17, energy 0.17)
+       Track A contains a 6.00 Hz repeating component in the bass band (eighth-note triplets at 120 BPM). Track B contains a 5.67 Hz repeating component in the synth band (eighth notes at 170 BPM). The primary voice changes its average frequency by 5.6 %. Phrases align: 12 beats at 120 BPM last 6.000 s and 17 beats at 170 BPM last 6.000 s. The bridge pulses on the beat and its morph spans 1 phrase(s) of 12 beats at 120 BPM (6.000 s), which lasts as long as 17 beats at 170 BPM (6.000 s). The secondary voice (hi-hat) plays a 3:4 counter-rhythm on the same grid, rotated by 0 steps.
+cand_5  [MinimalPercussive] Minimal percussive bridge: 6.00 Hz → 5.67 Hz  score 0.629 (heuristic; weights rhythmic 0.39, phase 0.28, accent 0.17, energy 0.17)
+       Track A contains a 6.00 Hz repeating component in the bass band (eighth-note triplets at 120 BPM). Track B contains a 5.67 Hz repeating component in the synth band (eighth notes at 170 BPM). The primary voice changes its average frequency by 5.6 %. Phrases align: 12 beats at 120 BPM last 6.000 s and 17 beats at 170 BPM last 6.000 s. A minimal, unpitched bridge: only the morph itself is marked. The secondary voice (hi-hat) plays a 1:2 counter-rhythm on the same grid, rotated by 0 steps.
+
+Using cand_1: Closest secondary frequency: 6.00 Hz → 5.67 Hz
+[time] compose: 2 ms
+
+== Plan ==
+Candidate 1: Closest secondary frequency: 120.0 → 170.0 BPM, rhythm 6.000 → 5.667 Hz, 32.0 s audition (transition at 8.0 s)
+  Primary bridge voice: 94 events in 10 cycles, E(12,16) → E(8,16)
+  Secondary bridge voice: 47 events in 10 cycles, E(8,16) rot 2 → E(5,16) rot 2
+  actual counter ratio 0.667
+  - Track A: selected component a_bass_1 (6.000 Hz). Track B: selected component b_synth_0 (5.667 Hz).
+  - Counter voice locked to the primary grid at 2:3 (requested 0.667, actual 0.667 at the start), rotation 2.
+  - Primary rhythm 6.000 Hz → 5.667 Hz (5.6 % change); virtual bar K/N 12/16 (2.000 s) → 8/16 (1.412 s); curve linear.
+  - End-phase correction: the grid was warped by -24.3 ms across the morph so the final cycles land on Track B's pulses.
+  - Nudge: Track A +0.0 ms at 8.006 s (Track A is on the bridge grid)
+  - Nudge: Track B +0.0 ms at 20.012 s (Track B is on the bridge grid)
+
+
+-- Primary bridge voice --
+cycle    start     dur  steps              pattern                K   N      Hz     BPM  prog
+    0    8.006   2.000  X.xxx.xxx.xxx.xx   E(12,16)              12  16   6.000  120.00  0.00
+    1   10.006   2.000  X.xxx.xxx.xxx.xx   E(12,16)              12  16   6.000  120.00  0.00
+    2   12.006   2.003  X.xxx.xxx.xxx.xx   E(12,16)              12  16   6.000  120.00  0.00
+    3   14.009   1.855  X.xx.xx.xx.xx.xx   E(11,16)              11  16   5.952  127.21  0.14
+    4   15.863   1.709  X.xx.x.xx.xx.x.x   E(10,16)              10  16   5.863  140.51  0.41
+    5   17.572   1.561  X.xx.x.x.xx.x.x.   E(9,16)                9  16   5.781  152.78  0.66
+    6   19.133   1.408  X.x.x.x.x.x.x.x.   E(8,16)                8  16   5.707  163.97  0.88
+    7   20.541   1.412  X.x.x.x.x.x.x.x.   E(8,16)                8  16   5.667  170.00  1.00
+    8   21.953   1.412  X.x.x.x.x.x.x.x.   E(8,16)                8  16   5.667  170.00  1.00
+    9   23.364   1.412  X.x.x.x.x.x.x.x.   E(8,16)                8  16   5.667  170.00  1.00
+continuity: ok (94 events)
+average rate: first full cycle 6.000 Hz (E(12,16)), last full cycle 5.667 Hz (E(8,16))
+
+-- Secondary bridge voice --
+cycle    start     dur  steps              pattern                K   N      Hz     BPM  prog
+    0    8.006   2.000  X.x.X.x.X.x.X.x.   E(8,16) rot 2          8  16   6.000  120.00  0.00
+    1   10.006   2.000  X.x.X.x.X.x.X.x.   E(8,16) rot 2          8  16   6.000  120.00  0.00
+    2   12.006   2.003  X.x.X.x.X.x.X.x.   E(8,16) rot 2          8  16   6.000  120.00  0.00
+    3   14.009   1.855  X.x..X.x.X..x.X.   E(7,16) rot 2          7  16   5.952  127.21  0.14
+    4   15.863   1.709  X.x..X.x.X..x.X.   E(7,16) rot 2          7  16   5.863  140.51  0.41
+    5   17.572   1.561  ..X..x.X..x..X.x   E(6,16) rot 2          6  16   5.781  152.78  0.66
+    6   19.133   1.408  ..X..x..X..x..X.   E(5,16) rot 2          5  16   5.707  163.97  0.88
+    7   20.541   1.412  ..X..x..X..x..X.   E(5,16) rot 2          5  16   5.667  170.00  1.00
+    8   21.953   1.412  ..X..x..X..x..X.   E(5,16) rot 2          5  16   5.667  170.00  1.00
+    9   23.364   1.412  ..X..x..X..x..X.   E(5,16) rot 2          5  16   5.667  170.00  1.00
+continuity: ok (47 events)
+average rate: first full cycle 3.995 Hz (E(8,16) rot 2), last full cycle 3.542 Hz (E(5,16) rot 2)
+[time] render bridge: 84 ms
+[time] export: 80 ms
+
+== Levels ==
+primary stem   peak   -9.65 dBFS
+secondary stem peak  -15.61 dBFS
+combined stem  peak   -8.55 dBFS
+audition mix   peak   -0.25 dBFS (contains the source tracks)
+
+== Files ==
+examples/demo_120_170_auto/export/Bridge_01_Primary.wav
+examples/demo_120_170_auto/export/Bridge_02_Counter.wav
+examples/demo_120_170_auto/export/Bridge_Combined.wav
+examples/demo_120_170_auto/export/Bridge_01_Primary.mid
+examples/demo_120_170_auto/export/Bridge_02_Counter.mid
+examples/demo_120_170_auto/export/Bridge_Combined.mid
+examples/demo_120_170_auto/export/Audition_Mix.wav
+examples/demo_120_170_auto/export/plan.json
+examples/demo_120_170_auto/export/strudel/bridge.strudel.js
+examples/demo_120_170_auto/export/strudel/bridge_samples.strudel.js
+examples/demo_120_170_auto/export/strudel/samples/primary.wav
+examples/demo_120_170_auto/export/strudel/samples/counter.wav
+examples/demo_120_170_auto/export/strudel/README.md
+examples/demo_120_170_auto/export/klang/Bridge_Sequence.k
+examples/demo_120_170_auto/export/klang/README.md
+examples/demo_120_170_auto/export/bridge_manifest.json
+
+== Verify examples/demo_120_170_auto/export ==
+PASS equal stem lengths: 1152000 / 1152000 / 1152000 frames
+PASS combined = primary + counter: max difference 1.19e-7
+PASS no clipping: peak 0.374
+PASS format: 48000 Hz, 2 channels, 24-bit
+PASS leading silence: first sound at 0.0064 s, first event at 0.0059 s
+PASS Bridge_01_Primary.mid timing: 94 notes, max error 0.264 ms
+PASS Bridge_02_Counter.mid timing: 47 notes, max error 0.251 ms
+MIDI timing mode: fixed_host_tempo
+verification PASSED

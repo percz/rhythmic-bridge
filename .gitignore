@@ -27,3 +27,7 @@ app/pubspec.lock.bak
 
 # macOS
 .DS_Store
+
+# Rendered demo audio (regenerate with rb-cli demo); keep only the reports
+examples/demo_*/export/
+examples/demo_*/sources/

@@ -1,0 +1,189 @@
+{
+  "name": "Candidate 1: Closest secondary frequency",
+  "bpm_a": 119.99814743369473,
+  "bpm_b": 169.99840207037764,
+  "timeline": {
+    "pre_roll": 8.0,
+    "duration": 16.0,
+    "post_roll": 8.0,
+    "a_transition_time": null,
+    "b_start_time": 0.0,
+    "b_launch": 12.0,
+    "morph_start": 5.0,
+    "morph_end": 12.0,
+    "analysis_region_a": null,
+    "analysis_region_b": null,
+    "gain_a": {
+      "points": [
+        {
+          "time": 0.0,
+          "gain": 1.0
+        },
+        {
+          "time": 6.0,
+          "gain": 1.0
+        },
+        {
+          "time": 12.0,
+          "gain": 0.35
+        },
+        {
+          "time": 14.0,
+          "gain": 0.0
+        }
+      ]
+    },
+    "gain_b": {
+      "points": [
+        {
+          "time": 12.0,
+          "gain": 0.6
+        },
+        {
+          "time": 14.0,
+          "gain": 1.0
+        }
+      ]
+    },
+    "stages": 5
+  },
+  "morph": {
+    "curve": {
+      "type": "linear"
+    },
+    "min_steps": 16,
+    "bar_beats": 4.0,
+    "end_phase_correction": true
+  },
+  "primary": {
+    "enabled": true,
+    "mute": false,
+    "solo": false,
+    "label": "Primary",
+    "rhythm": {
+      "type": "auto_euclidean"
+    },
+    "source": {
+      "component_a": "a_bass_1",
+      "component_b": "b_synth_0",
+      "frequency_a": null,
+      "frequency_b": null
+    },
+    "instrument": {
+      "kind": "triangle",
+      "attack_ms": 2.0,
+      "decay_ms": 80.0,
+      "sustain": 0.0,
+      "release_ms": 30.0,
+      "filter_hz": 8000.0,
+      "resonance": 0.2,
+      "fm_ratio": 1.0,
+      "fm_index": 0.0,
+      "reverb": 0.12,
+      "pitch_env": 0.0
+    },
+    "pitch": {
+      "type": "fixed",
+      "note": 69
+    },
+    "gain_db": -6.0,
+    "pan": -0.2,
+    "velocity": 100,
+    "velocity_min": 70,
+    "accent_strength": 0.6,
+    "accent_mode": "cycle_start",
+    "note_length": {
+      "type": "fraction",
+      "value": 0.5
+    },
+    "swing": 0.0,
+    "timing_variation_ms": 0.0,
+    "entrance": 0.0,
+    "exit": 16.0,
+    "fade_in": 0.5,
+    "fade_out": 3.0,
+    "phase_offset": 0.0,
+    "auto_phase": true,
+    "rotation": 0,
+    "steps_override": null,
+    "pulses_override": null,
+    "custom_pattern": null,
+    "midi_channel": 0
+  },
+  "secondary": {
+    "enabled": true,
+    "mute": false,
+    "solo": false,
+    "label": "Counter",
+    "rhythm": {
+      "type": "auto_euclidean"
+    },
+    "source": {
+      "component_a": null,
+      "component_b": null,
+      "frequency_a": null,
+      "frequency_b": null
+    },
+    "instrument": {
+      "kind": "hi_hat",
+      "attack_ms": 0.5,
+      "decay_ms": 60.0,
+      "sustain": 0.0,
+      "release_ms": 20.0,
+      "filter_hz": 7000.0,
+      "resonance": 0.3,
+      "fm_ratio": 1.0,
+      "fm_index": 0.0,
+      "reverb": 0.05,
+      "pitch_env": 0.0
+    },
+    "pitch": {
+      "type": "percussion",
+      "note": 42
+    },
+    "gain_db": -10.0,
+    "pan": 0.3,
+    "velocity": 90,
+    "velocity_min": 60,
+    "accent_strength": 0.6,
+    "accent_mode": "alternate",
+    "note_length": {
+      "type": "fraction",
+      "value": 0.5
+    },
+    "swing": 0.0,
+    "timing_variation_ms": 0.0,
+    "entrance": 3.0,
+    "exit": 15.5,
+    "fade_in": 1.0,
+    "fade_out": 3.0,
+    "phase_offset": 0.0,
+    "auto_phase": true,
+    "rotation": 0,
+    "steps_override": null,
+    "pulses_override": null,
+    "custom_pattern": null,
+    "midi_channel": 1
+  },
+  "counter": {
+    "type": "locked",
+    "ratio": {
+      "num": 2,
+      "den": 3
+    },
+    "rotation": 2
+  },
+  "locks": {
+    "pulses": false,
+    "steps": false,
+    "rotation": false,
+    "counter_ratio": false,
+    "primary": false,
+    "secondary": false,
+    "instruments": false,
+    "duration": false,
+    "curve": false,
+    "components": false
+  },
+  "seed": 1
+}

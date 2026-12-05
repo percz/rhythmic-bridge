@@ -20,15 +20,17 @@ models, theme, five-region layout and test helpers exist and analyse clean.
 The six panels are stubs. Docs, build scripts and the Klang `.k` instruments
 (`integrations/klang/`) are written.
 
-## Not started
+## Done since the pause
 
-1. `rb-transition` (relationships, candidates, `compose`) — placeholder crate.
-2. `rb-ffi` (C ABI + JSON commands) and `rb-cli` — placeholder crates.
-3. Strudel exporter corrections and the Klang `Bridge_Sequence.k` generator in `rb-export`.
-4. End-to-end run of the CLI demo, measurements, `docs/ENGINE_VERIFICATION.md`.
-5. Flutter panels (transport, source tracks, rhythm centre, controls, timeline and candidates), widget-test fixtures (`scripts/make_fixtures.sh` needs the CLI).
-6. App integration test, screenshots, `docs/FEATURES.md`.
-7. Stretch: stem import, live MIDI, Max for Live.
+1. The three open findings were fixed.
+2. `rb-transition`, Strudel corrections, the Klang generator, `rb-cli` and `rb-ffi` were built.
+3. All demos were verified; see `docs/ENGINE_VERIFICATION.md`. Widget-test fixtures are in `app/test/fixtures/`.
+
+## Still to do
+
+1. Flutter panels (transport, source tracks, rhythm centre, controls, timeline and candidates).
+2. App integration test, screenshots, `docs/FEATURES.md`.
+3. Stretch: stem import, live MIDI, Max for Live.
 
 Detailed, ready-to-use specifications for every item are in
 `docs/handoff/briefs/` (the `*_BRIEF` constants and panel briefs inside the

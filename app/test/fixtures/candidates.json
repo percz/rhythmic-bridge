@@ -1,0 +1,1251 @@
+[
+  {
+    "id": "cand_1",
+    "category": "closest_frequency",
+    "title": "Closest secondary frequency: 6.00 Hz → 5.67 Hz",
+    "explanation": "Track A contains a 6.00 Hz repeating component in the bass band (eighth-note triplets at 120 BPM). Track B contains a 5.67 Hz repeating component in the synth band (eighth notes at 170 BPM). The primary voice changes its average frequency by 5.6 %. Phrases align: 12 beats at 120 BPM last 6.000 s and 17 beats at 170 BPM last 6.000 s. The secondary voice (hi-hat) plays a 2:3 counter-rhythm on the same grid, rotated by 2 steps.",
+    "score": 0.6990826815600939,
+    "breakdown": {
+      "rhythmic": 0.7190909103279449,
+      "phase": 1.0,
+      "accent": 0.3333333333333333,
+      "energy": 0.5166172985953583,
+      "harmonic": null,
+      "weights": [
+        [
+          "rhythmic",
+          0.38888888888888884
+        ],
+        [
+          "phase",
+          0.2777777777777778
+        ],
+        [
+          "accent",
+          0.16666666666666666
+        ],
+        [
+          "energy",
+          0.16666666666666666
+        ]
+      ],
+      "total": 0.6990826815600939
+    },
+    "relationship": {
+      "id": "rel_a_bass_1_b_synth_0",
+      "component_a": "a_bass_1",
+      "component_b": "b_synth_0",
+      "freq_a": 5.999911651141923,
+      "freq_b": 5.6666629128409935,
+      "ratio": 0.9444577257670945,
+      "log_distance": 0.08244187232463265,
+      "relative_difference": 0.05554227423290543,
+      "simple_ratio": {
+        "num": 1,
+        "den": 1,
+        "deviation": 0.08244187232463265,
+        "exact_frequency_b": 5.999911651141923
+      },
+      "phrase": {
+        "beats_a": 12,
+        "beats_b": 17,
+        "seconds_a": 6.000092629745287,
+        "seconds_b": 6.000056398046202,
+        "error": 6.038523289605994e-6
+      },
+      "phase_score": 1.0,
+      "accent_score": 0.3333333333333333,
+      "confidence": 1.0,
+      "score": 0.6990826815600939,
+      "explanation": "Track A contains a 6.00 Hz repeating component in the bass band (eighth-note triplets at 120 BPM). Track B contains a 5.67 Hz repeating component in the synth band (eighth notes at 170 BPM). The primary voice changes its average frequency by 5.6 %. Phrases align: 12 beats at 120 BPM last 6.000 s and 17 beats at 170 BPM last 6.000 s."
+    },
+    "config": {
+      "name": "Candidate 1: Closest secondary frequency",
+      "bpm_a": 119.99814743369473,
+      "bpm_b": 169.99840207037764,
+      "timeline": {
+        "pre_roll": 8.0,
+        "duration": 16.0,
+        "post_roll": 8.0,
+        "a_transition_time": null,
+        "b_start_time": 0.0,
+        "b_launch": 12.0,
+        "morph_start": 5.0,
+        "morph_end": 12.0,
+        "analysis_region_a": null,
+        "analysis_region_b": null,
+        "gain_a": {
+          "points": [
+            {
+              "time": 0.0,
+              "gain": 1.0
+            },
+            {
+              "time": 6.0,
+              "gain": 1.0
+            },
+            {
+              "time": 12.0,
+              "gain": 0.35
+            },
+            {
+              "time": 14.0,
+              "gain": 0.0
+            }
+          ]
+        },
+        "gain_b": {
+          "points": [
+            {
+              "time": 12.0,
+              "gain": 0.6
+            },
+            {
+              "time": 14.0,
+              "gain": 1.0
+            }
+          ]
+        },
+        "stages": 5
+      },
+      "morph": {
+        "curve": {
+          "type": "linear"
+        },
+        "min_steps": 16,
+        "bar_beats": 4.0,
+        "end_phase_correction": true
+      },
+      "primary": {
+        "enabled": true,
+        "mute": false,
+        "solo": false,
+        "label": "Primary",
+        "rhythm": {
+          "type": "auto_euclidean"
+        },
+        "source": {
+          "component_a": "a_bass_1",
+          "component_b": "b_synth_0",
+          "frequency_a": null,
+          "frequency_b": null
+        },
+        "instrument": {
+          "kind": "triangle",
+          "attack_ms": 2.0,
+          "decay_ms": 80.0,
+          "sustain": 0.0,
+          "release_ms": 30.0,
+          "filter_hz": 8000.0,
+          "resonance": 0.2,
+          "fm_ratio": 1.0,
+          "fm_index": 0.0,
+          "reverb": 0.12,
+          "pitch_env": 0.0
+        },
+        "pitch": {
+          "type": "fixed",
+          "note": 69
+        },
+        "gain_db": -6.0,
+        "pan": -0.2,
+        "velocity": 100,
+        "velocity_min": 70,
+        "accent_strength": 0.6,
+        "accent_mode": "cycle_start",
+        "note_length": {
+          "type": "fraction",
+          "value": 0.5
+        },
+        "swing": 0.0,
+        "timing_variation_ms": 0.0,
+        "entrance": 0.0,
+        "exit": 16.0,
+        "fade_in": 0.5,
+        "fade_out": 3.0,
+        "phase_offset": 0.0,
+        "auto_phase": true,
+        "rotation": 0,
+        "steps_override": null,
+        "pulses_override": null,
+        "custom_pattern": null,
+        "midi_channel": 0
+      },
+      "secondary": {
+        "enabled": true,
+        "mute": false,
+        "solo": false,
+        "label": "Counter",
+        "rhythm": {
+          "type": "auto_euclidean"
+        },
+        "source": {
+          "component_a": null,
+          "component_b": null,
+          "frequency_a": null,
+          "frequency_b": null
+        },
+        "instrument": {
+          "kind": "hi_hat",
+          "attack_ms": 0.5,
+          "decay_ms": 60.0,
+          "sustain": 0.0,
+          "release_ms": 20.0,
+          "filter_hz": 7000.0,
+          "resonance": 0.3,
+          "fm_ratio": 1.0,
+          "fm_index": 0.0,
+          "reverb": 0.05,
+          "pitch_env": 0.0
+        },
+        "pitch": {
+          "type": "percussion",
+          "note": 42
+        },
+        "gain_db": -10.0,
+        "pan": 0.3,
+        "velocity": 90,
+        "velocity_min": 60,
+        "accent_strength": 0.6,
+        "accent_mode": "alternate",
+        "note_length": {
+          "type": "fraction",
+          "value": 0.5
+        },
+        "swing": 0.0,
+        "timing_variation_ms": 0.0,
+        "entrance": 3.0,
+        "exit": 15.5,
+        "fade_in": 1.0,
+        "fade_out": 3.0,
+        "phase_offset": 0.0,
+        "auto_phase": true,
+        "rotation": 0,
+        "steps_override": null,
+        "pulses_override": null,
+        "custom_pattern": null,
+        "midi_channel": 1
+      },
+      "counter": {
+        "type": "locked",
+        "ratio": {
+          "num": 2,
+          "den": 3
+        },
+        "rotation": 2
+      },
+      "locks": {
+        "pulses": false,
+        "steps": false,
+        "rotation": false,
+        "counter_ratio": false,
+        "primary": false,
+        "secondary": false,
+        "instruments": false,
+        "duration": false,
+        "curve": false,
+        "components": false
+      },
+      "seed": 1
+    }
+  },
+  {
+    "id": "cand_2",
+    "category": "phase_compatible",
+    "title": "Strongest phase-compatible: 6.00 Hz → 5.67 Hz",
+    "explanation": "Track A contains a 6.00 Hz repeating component in the bass band (eighth-note triplets at 120 BPM). Track B contains a 5.67 Hz repeating component in the hats band (eighth notes at 170 BPM). The primary voice changes its average frequency by 5.6 %. Phrases align: 12 beats at 120 BPM last 6.000 s and 17 beats at 170 BPM last 6.000 s. Its evenly spaced pulses sit on Track A's grid at the start and on Track B's grid at the end. The secondary voice (hi-hat) plays a 1:2 counter-rhythm on the same grid, rotated by 1 steps.",
+    "score": 0.792208151203514,
+    "breakdown": {
+      "rhythmic": 0.7190753606777227,
+      "phase": 1.0,
+      "accent": 0.5,
+      "energy": 0.9087397323063977,
+      "harmonic": null,
+      "weights": [
+        [
+          "rhythmic",
+          0.38888888888888884
+        ],
+        [
+          "phase",
+          0.2777777777777778
+        ],
+        [
+          "accent",
+          0.16666666666666666
+        ],
+        [
+          "energy",
+          0.16666666666666666
+        ]
+      ],
+      "total": 0.792208151203514
+    },
+    "relationship": {
+      "id": "rel_a_bass_1_b_hats_0",
+      "component_a": "a_bass_1",
+      "component_b": "b_hats_0",
+      "freq_a": 5.999911651141923,
+      "freq_b": 5.666641678755779,
+      "ratio": 0.9444541867007801,
+      "log_distance": 0.08244727839294906,
+      "relative_difference": 0.05554581329921993,
+      "simple_ratio": {
+        "num": 1,
+        "den": 1,
+        "deviation": 0.08244727839294906,
+        "exact_frequency_b": 5.999911651141923
+      },
+      "phrase": {
+        "beats_a": 12,
+        "beats_b": 17,
+        "seconds_a": 6.000092629745287,
+        "seconds_b": 6.000056398046202,
+        "error": 6.038523289605994e-6
+      },
+      "phase_score": 1.0,
+      "accent_score": 0.5,
+      "confidence": 1.0,
+      "score": 0.792208151203514,
+      "explanation": "Track A contains a 6.00 Hz repeating component in the bass band (eighth-note triplets at 120 BPM). Track B contains a 5.67 Hz repeating component in the hats band (eighth notes at 170 BPM). The primary voice changes its average frequency by 5.6 %. Phrases align: 12 beats at 120 BPM last 6.000 s and 17 beats at 170 BPM last 6.000 s."
+    },
+    "config": {
+      "name": "Candidate 2: Strongest phase-compatible",
+      "bpm_a": 119.99814743369473,
+      "bpm_b": 169.99840207037764,
+      "timeline": {
+        "pre_roll": 8.0,
+        "duration": 16.0,
+        "post_roll": 8.0,
+        "a_transition_time": null,
+        "b_start_time": 0.0,
+        "b_launch": 12.0,
+        "morph_start": 5.0,
+        "morph_end": 12.0,
+        "analysis_region_a": null,
+        "analysis_region_b": null,
+        "gain_a": {
+          "points": [
+            {
+              "time": 0.0,
+              "gain": 1.0
+            },
+            {
+              "time": 6.0,
+              "gain": 1.0
+            },
+            {
+              "time": 12.0,
+              "gain": 0.35
+            },
+            {
+              "time": 14.0,
+              "gain": 0.0
+            }
+          ]
+        },
+        "gain_b": {
+          "points": [
+            {
+              "time": 12.0,
+              "gain": 0.6
+            },
+            {
+              "time": 14.0,
+              "gain": 1.0
+            }
+          ]
+        },
+        "stages": 5
+      },
+      "morph": {
+        "curve": {
+          "type": "linear"
+        },
+        "min_steps": 16,
+        "bar_beats": 4.0,
+        "end_phase_correction": true
+      },
+      "primary": {
+        "enabled": true,
+        "mute": false,
+        "solo": false,
+        "label": "Primary",
+        "rhythm": {
+          "type": "straight"
+        },
+        "source": {
+          "component_a": "a_bass_1",
+          "component_b": "b_hats_0",
+          "frequency_a": null,
+          "frequency_b": null
+        },
+        "instrument": {
+          "kind": "triangle",
+          "attack_ms": 2.0,
+          "decay_ms": 80.0,
+          "sustain": 0.0,
+          "release_ms": 30.0,
+          "filter_hz": 8000.0,
+          "resonance": 0.2,
+          "fm_ratio": 1.0,
+          "fm_index": 0.0,
+          "reverb": 0.12,
+          "pitch_env": 0.0
+        },
+        "pitch": {
+          "type": "fixed",
+          "note": 69
+        },
+        "gain_db": -6.0,
+        "pan": -0.2,
+        "velocity": 100,
+        "velocity_min": 70,
+        "accent_strength": 0.6,
+        "accent_mode": "cycle_start",
+        "note_length": {
+          "type": "fraction",
+          "value": 0.5
+        },
+        "swing": 0.0,
+        "timing_variation_ms": 0.0,
+        "entrance": 0.0,
+        "exit": 16.0,
+        "fade_in": 0.5,
+        "fade_out": 3.0,
+        "phase_offset": 0.0,
+        "auto_phase": true,
+        "rotation": 0,
+        "steps_override": null,
+        "pulses_override": null,
+        "custom_pattern": null,
+        "midi_channel": 0
+      },
+      "secondary": {
+        "enabled": true,
+        "mute": false,
+        "solo": false,
+        "label": "Counter",
+        "rhythm": {
+          "type": "auto_euclidean"
+        },
+        "source": {
+          "component_a": null,
+          "component_b": null,
+          "frequency_a": null,
+          "frequency_b": null
+        },
+        "instrument": {
+          "kind": "hi_hat",
+          "attack_ms": 0.5,
+          "decay_ms": 60.0,
+          "sustain": 0.0,
+          "release_ms": 20.0,
+          "filter_hz": 7000.0,
+          "resonance": 0.3,
+          "fm_ratio": 1.0,
+          "fm_index": 0.0,
+          "reverb": 0.05,
+          "pitch_env": 0.0
+        },
+        "pitch": {
+          "type": "percussion",
+          "note": 42
+        },
+        "gain_db": -10.0,
+        "pan": 0.3,
+        "velocity": 90,
+        "velocity_min": 60,
+        "accent_strength": 0.6,
+        "accent_mode": "alternate",
+        "note_length": {
+          "type": "fraction",
+          "value": 0.5
+        },
+        "swing": 0.0,
+        "timing_variation_ms": 0.0,
+        "entrance": 3.0,
+        "exit": 15.5,
+        "fade_in": 1.0,
+        "fade_out": 3.0,
+        "phase_offset": 0.0,
+        "auto_phase": true,
+        "rotation": 0,
+        "steps_override": null,
+        "pulses_override": null,
+        "custom_pattern": null,
+        "midi_channel": 1
+      },
+      "counter": {
+        "type": "locked",
+        "ratio": {
+          "num": 1,
+          "den": 2
+        },
+        "rotation": 1
+      },
+      "locks": {
+        "pulses": false,
+        "steps": false,
+        "rotation": false,
+        "counter_ratio": false,
+        "primary": false,
+        "secondary": false,
+        "instruments": false,
+        "duration": false,
+        "curve": false,
+        "components": false
+      },
+      "seed": 1
+    }
+  },
+  {
+    "id": "cand_3",
+    "category": "polyrhythmic",
+    "title": "Polyrhythmic relationship: 1.00 Hz → 1.42 Hz",
+    "explanation": "Track A contains a 1.00 Hz repeating component in the synth band (half notes (every 2 beats) at 120 BPM). Track B contains a 1.42 Hz repeating component in the transient band (half notes (every 2 beats) at 170 BPM). The primary voice changes its average frequency by 41.7 %. The two rhythms sit close to a 5:7 relationship. Phrases align: 12 beats at 120 BPM last 6.000 s and 17 beats at 170 BPM last 6.000 s. The secondary voice (metallic fm percussion) runs its own clock at 7:5 of the primary frequency, so the two voices state the polyrhythm.",
+    "score": 0.6174027307568892,
+    "breakdown": {
+      "rhythmic": 0.13401373260018604,
+      "phase": 1.0,
+      "accent": 1.0,
+      "energy": 0.7250510084742343,
+      "harmonic": null,
+      "weights": [
+        [
+          "rhythmic",
+          0.38888888888888884
+        ],
+        [
+          "phase",
+          0.2777777777777778
+        ],
+        [
+          "accent",
+          0.16666666666666666
+        ],
+        [
+          "energy",
+          0.16666666666666666
+        ]
+      ],
+      "total": 0.6174027307568892
+    },
+    "relationship": {
+      "id": "rel_a_synth_1_b_transient_0",
+      "component_a": "a_synth_1",
+      "component_b": "b_transient_0",
+      "freq_a": 0.9999714016140141,
+      "freq_b": 1.4165799139557884,
+      "ratio": 1.4166204270135556,
+      "log_distance": 0.502453250547804,
+      "relative_difference": 0.41662042701355567,
+      "simple_ratio": {
+        "num": 7,
+        "den": 5,
+        "deviation": 0.01702642337756227,
+        "exact_frequency_b": 1.3999599622596197
+      },
+      "phrase": {
+        "beats_a": 12,
+        "beats_b": 17,
+        "seconds_a": 6.000092629745287,
+        "seconds_b": 6.000056398046202,
+        "error": 6.038523289605994e-6
+      },
+      "phase_score": 1.0,
+      "accent_score": 1.0,
+      "confidence": 1.0,
+      "score": 0.6174027307568892,
+      "explanation": "Track A contains a 1.00 Hz repeating component in the synth band (half notes (every 2 beats) at 120 BPM). Track B contains a 1.42 Hz repeating component in the transient band (half notes (every 2 beats) at 170 BPM). The primary voice changes its average frequency by 41.7 %. The two rhythms sit close to a 5:7 relationship. Phrases align: 12 beats at 120 BPM last 6.000 s and 17 beats at 170 BPM last 6.000 s."
+    },
+    "config": {
+      "name": "Candidate 3: Polyrhythmic relationship",
+      "bpm_a": 119.99814743369473,
+      "bpm_b": 169.99840207037764,
+      "timeline": {
+        "pre_roll": 8.0,
+        "duration": 16.0,
+        "post_roll": 8.0,
+        "a_transition_time": null,
+        "b_start_time": 0.0,
+        "b_launch": 12.0,
+        "morph_start": 5.0,
+        "morph_end": 12.0,
+        "analysis_region_a": null,
+        "analysis_region_b": null,
+        "gain_a": {
+          "points": [
+            {
+              "time": 0.0,
+              "gain": 1.0
+            },
+            {
+              "time": 6.0,
+              "gain": 1.0
+            },
+            {
+              "time": 12.0,
+              "gain": 0.35
+            },
+            {
+              "time": 14.0,
+              "gain": 0.0
+            }
+          ]
+        },
+        "gain_b": {
+          "points": [
+            {
+              "time": 12.0,
+              "gain": 0.6
+            },
+            {
+              "time": 14.0,
+              "gain": 1.0
+            }
+          ]
+        },
+        "stages": 5
+      },
+      "morph": {
+        "curve": {
+          "type": "linear"
+        },
+        "min_steps": 16,
+        "bar_beats": 4.0,
+        "end_phase_correction": true
+      },
+      "primary": {
+        "enabled": true,
+        "mute": false,
+        "solo": false,
+        "label": "Primary",
+        "rhythm": {
+          "type": "auto_euclidean"
+        },
+        "source": {
+          "component_a": "a_synth_1",
+          "component_b": "b_transient_0",
+          "frequency_a": null,
+          "frequency_b": null
+        },
+        "instrument": {
+          "kind": "triangle",
+          "attack_ms": 2.0,
+          "decay_ms": 80.0,
+          "sustain": 0.0,
+          "release_ms": 30.0,
+          "filter_hz": 8000.0,
+          "resonance": 0.2,
+          "fm_ratio": 1.0,
+          "fm_index": 0.0,
+          "reverb": 0.12,
+          "pitch_env": 0.0
+        },
+        "pitch": {
+          "type": "fixed",
+          "note": 69
+        },
+        "gain_db": -6.0,
+        "pan": -0.2,
+        "velocity": 100,
+        "velocity_min": 70,
+        "accent_strength": 0.6,
+        "accent_mode": "cycle_start",
+        "note_length": {
+          "type": "fraction",
+          "value": 0.5
+        },
+        "swing": 0.0,
+        "timing_variation_ms": 0.0,
+        "entrance": 0.0,
+        "exit": 16.0,
+        "fade_in": 0.5,
+        "fade_out": 3.0,
+        "phase_offset": 0.0,
+        "auto_phase": true,
+        "rotation": 0,
+        "steps_override": null,
+        "pulses_override": null,
+        "custom_pattern": null,
+        "midi_channel": 0
+      },
+      "secondary": {
+        "enabled": true,
+        "mute": false,
+        "solo": false,
+        "label": "Counter",
+        "rhythm": {
+          "type": "straight"
+        },
+        "source": {
+          "component_a": null,
+          "component_b": null,
+          "frequency_a": null,
+          "frequency_b": null
+        },
+        "instrument": {
+          "kind": "fm_metallic",
+          "attack_ms": 0.5,
+          "decay_ms": 120.0,
+          "sustain": 0.0,
+          "release_ms": 20.0,
+          "filter_hz": 7000.0,
+          "resonance": 0.3,
+          "fm_ratio": 3.37,
+          "fm_index": 4.0,
+          "reverb": 0.1,
+          "pitch_env": 0.0
+        },
+        "pitch": {
+          "type": "percussion",
+          "note": 42
+        },
+        "gain_db": -10.0,
+        "pan": 0.3,
+        "velocity": 90,
+        "velocity_min": 60,
+        "accent_strength": 0.6,
+        "accent_mode": "alternate",
+        "note_length": {
+          "type": "fraction",
+          "value": 0.5
+        },
+        "swing": 0.0,
+        "timing_variation_ms": 0.0,
+        "entrance": 3.0,
+        "exit": 15.5,
+        "fade_in": 1.0,
+        "fade_out": 3.0,
+        "phase_offset": 0.0,
+        "auto_phase": true,
+        "rotation": 0,
+        "steps_override": null,
+        "pulses_override": null,
+        "custom_pattern": null,
+        "midi_channel": 1
+      },
+      "counter": {
+        "type": "independent",
+        "frequency_ratio": {
+          "num": 7,
+          "den": 5
+        }
+      },
+      "locks": {
+        "pulses": false,
+        "steps": false,
+        "rotation": false,
+        "counter_ratio": false,
+        "primary": false,
+        "secondary": false,
+        "instruments": false,
+        "duration": false,
+        "curve": false,
+        "components": false
+      },
+      "seed": 1
+    }
+  },
+  {
+    "id": "cand_4",
+    "category": "phrase_duration",
+    "title": "Common phrase duration: 6.00 Hz → 5.67 Hz",
+    "explanation": "Track A contains a 6.00 Hz repeating component in the bass band (eighth-note triplets at 120 BPM). Track B contains a 5.67 Hz repeating component in the synth band (eighth notes at 170 BPM). The primary voice changes its average frequency by 5.6 %. Phrases align: 12 beats at 120 BPM last 6.000 s and 17 beats at 170 BPM last 6.000 s. The bridge pulses on the beat and its morph spans 1 phrase(s) of 12 beats at 120 BPM (6.000 s), which lasts as long as 17 beats at 170 BPM (6.000 s). The secondary voice (hi-hat) plays a 3:4 counter-rhythm on the same grid, rotated by 0 steps.",
+    "score": 0.6990826815600939,
+    "breakdown": {
+      "rhythmic": 0.7190909103279449,
+      "phase": 1.0,
+      "accent": 0.3333333333333333,
+      "energy": 0.5166172985953583,
+      "harmonic": null,
+      "weights": [
+        [
+          "rhythmic",
+          0.38888888888888884
+        ],
+        [
+          "phase",
+          0.2777777777777778
+        ],
+        [
+          "accent",
+          0.16666666666666666
+        ],
+        [
+          "energy",
+          0.16666666666666666
+        ]
+      ],
+      "total": 0.6990826815600939
+    },
+    "relationship": {
+      "id": "rel_a_bass_1_b_synth_0",
+      "component_a": "a_bass_1",
+      "component_b": "b_synth_0",
+      "freq_a": 5.999911651141923,
+      "freq_b": 5.6666629128409935,
+      "ratio": 0.9444577257670945,
+      "log_distance": 0.08244187232463265,
+      "relative_difference": 0.05554227423290543,
+      "simple_ratio": {
+        "num": 1,
+        "den": 1,
+        "deviation": 0.08244187232463265,
+        "exact_frequency_b": 5.999911651141923
+      },
+      "phrase": {
+        "beats_a": 12,
+        "beats_b": 17,
+        "seconds_a": 6.000092629745287,
+        "seconds_b": 6.000056398046202,
+        "error": 6.038523289605994e-6
+      },
+      "phase_score": 1.0,
+      "accent_score": 0.3333333333333333,
+      "confidence": 1.0,
+      "score": 0.6990826815600939,
+      "explanation": "Track A contains a 6.00 Hz repeating component in the bass band (eighth-note triplets at 120 BPM). Track B contains a 5.67 Hz repeating component in the synth band (eighth notes at 170 BPM). The primary voice changes its average frequency by 5.6 %. Phrases align: 12 beats at 120 BPM last 6.000 s and 17 beats at 170 BPM last 6.000 s."
+    },
+    "config": {
+      "name": "Candidate 4: Common phrase duration",
+      "bpm_a": 119.99814743369473,
+      "bpm_b": 169.99840207037764,
+      "timeline": {
+        "pre_roll": 8.0,
+        "duration": 16.0,
+        "post_roll": 8.0,
+        "a_transition_time": null,
+        "b_start_time": 0.0,
+        "b_launch": 12.0,
+        "morph_start": 5.999907370254713,
+        "morph_end": 12.0,
+        "analysis_region_a": null,
+        "analysis_region_b": null,
+        "gain_a": {
+          "points": [
+            {
+              "time": 0.0,
+              "gain": 1.0
+            },
+            {
+              "time": 6.0,
+              "gain": 1.0
+            },
+            {
+              "time": 12.0,
+              "gain": 0.35
+            },
+            {
+              "time": 14.0,
+              "gain": 0.0
+            }
+          ]
+        },
+        "gain_b": {
+          "points": [
+            {
+              "time": 12.0,
+              "gain": 0.6
+            },
+            {
+              "time": 14.0,
+              "gain": 1.0
+            }
+          ]
+        },
+        "stages": 5
+      },
+      "morph": {
+        "curve": {
+          "type": "linear"
+        },
+        "min_steps": 16,
+        "bar_beats": 4.0,
+        "end_phase_correction": true
+      },
+      "primary": {
+        "enabled": true,
+        "mute": false,
+        "solo": false,
+        "label": "Primary",
+        "rhythm": {
+          "type": "straight"
+        },
+        "source": {
+          "component_a": "a_bass_1",
+          "component_b": "b_synth_0",
+          "frequency_a": 1.999969123894912,
+          "frequency_b": 2.8333067011729605
+        },
+        "instrument": {
+          "kind": "triangle",
+          "attack_ms": 2.0,
+          "decay_ms": 80.0,
+          "sustain": 0.0,
+          "release_ms": 30.0,
+          "filter_hz": 8000.0,
+          "resonance": 0.2,
+          "fm_ratio": 1.0,
+          "fm_index": 0.0,
+          "reverb": 0.12,
+          "pitch_env": 0.0
+        },
+        "pitch": {
+          "type": "fixed",
+          "note": 69
+        },
+        "gain_db": -6.0,
+        "pan": -0.2,
+        "velocity": 100,
+        "velocity_min": 70,
+        "accent_strength": 0.6,
+        "accent_mode": "cycle_start",
+        "note_length": {
+          "type": "fraction",
+          "value": 0.5
+        },
+        "swing": 0.0,
+        "timing_variation_ms": 0.0,
+        "entrance": 0.0,
+        "exit": 16.0,
+        "fade_in": 0.5,
+        "fade_out": 3.0,
+        "phase_offset": 0.0,
+        "auto_phase": true,
+        "rotation": 0,
+        "steps_override": null,
+        "pulses_override": null,
+        "custom_pattern": null,
+        "midi_channel": 0
+      },
+      "secondary": {
+        "enabled": true,
+        "mute": false,
+        "solo": false,
+        "label": "Counter",
+        "rhythm": {
+          "type": "auto_euclidean"
+        },
+        "source": {
+          "component_a": null,
+          "component_b": null,
+          "frequency_a": null,
+          "frequency_b": null
+        },
+        "instrument": {
+          "kind": "hi_hat",
+          "attack_ms": 0.5,
+          "decay_ms": 60.0,
+          "sustain": 0.0,
+          "release_ms": 20.0,
+          "filter_hz": 7000.0,
+          "resonance": 0.3,
+          "fm_ratio": 1.0,
+          "fm_index": 0.0,
+          "reverb": 0.05,
+          "pitch_env": 0.0
+        },
+        "pitch": {
+          "type": "percussion",
+          "note": 42
+        },
+        "gain_db": -10.0,
+        "pan": 0.3,
+        "velocity": 90,
+        "velocity_min": 60,
+        "accent_strength": 0.6,
+        "accent_mode": "alternate",
+        "note_length": {
+          "type": "fraction",
+          "value": 0.5
+        },
+        "swing": 0.0,
+        "timing_variation_ms": 0.0,
+        "entrance": 3.0,
+        "exit": 15.5,
+        "fade_in": 1.0,
+        "fade_out": 3.0,
+        "phase_offset": 0.0,
+        "auto_phase": true,
+        "rotation": 0,
+        "steps_override": null,
+        "pulses_override": null,
+        "custom_pattern": null,
+        "midi_channel": 1
+      },
+      "counter": {
+        "type": "locked",
+        "ratio": {
+          "num": 3,
+          "den": 4
+        },
+        "rotation": 0
+      },
+      "locks": {
+        "pulses": false,
+        "steps": false,
+        "rotation": false,
+        "counter_ratio": false,
+        "primary": false,
+        "secondary": false,
+        "instruments": false,
+        "duration": false,
+        "curve": false,
+        "components": false
+      },
+      "seed": 1
+    }
+  },
+  {
+    "id": "cand_5",
+    "category": "minimal_percussive",
+    "title": "Minimal percussive bridge: 6.00 Hz → 5.67 Hz",
+    "explanation": "Track A contains a 6.00 Hz repeating component in the bass band (eighth-note triplets at 120 BPM). Track B contains a 5.67 Hz repeating component in the synth band (eighth notes at 170 BPM). The primary voice changes its average frequency by 5.6 %. Phrases align: 12 beats at 120 BPM last 6.000 s and 17 beats at 170 BPM last 6.000 s. A minimal, unpitched bridge: only the morph itself is marked. The secondary voice (hi-hat) plays a 1:2 counter-rhythm on the same grid, rotated by 0 steps.",
+    "score": 0.6291744134040845,
+    "breakdown": {
+      "rhythmic": 0.7190909103279449,
+      "phase": 1.0,
+      "accent": 0.3333333333333333,
+      "energy": 0.5166172985953583,
+      "harmonic": null,
+      "weights": [
+        [
+          "rhythmic",
+          0.38888888888888884
+        ],
+        [
+          "phase",
+          0.2777777777777778
+        ],
+        [
+          "accent",
+          0.16666666666666666
+        ],
+        [
+          "energy",
+          0.16666666666666666
+        ]
+      ],
+      "total": 0.6990826815600939
+    },
+    "relationship": {
+      "id": "rel_a_bass_1_b_synth_0",
+      "component_a": "a_bass_1",
+      "component_b": "b_synth_0",
+      "freq_a": 5.999911651141923,
+      "freq_b": 5.6666629128409935,
+      "ratio": 0.9444577257670945,
+      "log_distance": 0.08244187232463265,
+      "relative_difference": 0.05554227423290543,
+      "simple_ratio": {
+        "num": 1,
+        "den": 1,
+        "deviation": 0.08244187232463265,
+        "exact_frequency_b": 5.999911651141923
+      },
+      "phrase": {
+        "beats_a": 12,
+        "beats_b": 17,
+        "seconds_a": 6.000092629745287,
+        "seconds_b": 6.000056398046202,
+        "error": 6.038523289605994e-6
+      },
+      "phase_score": 1.0,
+      "accent_score": 0.3333333333333333,
+      "confidence": 1.0,
+      "score": 0.6990826815600939,
+      "explanation": "Track A contains a 6.00 Hz repeating component in the bass band (eighth-note triplets at 120 BPM). Track B contains a 5.67 Hz repeating component in the synth band (eighth notes at 170 BPM). The primary voice changes its average frequency by 5.6 %. Phrases align: 12 beats at 120 BPM last 6.000 s and 17 beats at 170 BPM last 6.000 s."
+    },
+    "config": {
+      "name": "Candidate 5: Minimal percussive bridge",
+      "bpm_a": 119.99814743369473,
+      "bpm_b": 169.99840207037764,
+      "timeline": {
+        "pre_roll": 8.0,
+        "duration": 16.0,
+        "post_roll": 8.0,
+        "a_transition_time": null,
+        "b_start_time": 0.0,
+        "b_launch": 12.0,
+        "morph_start": 5.0,
+        "morph_end": 12.0,
+        "analysis_region_a": null,
+        "analysis_region_b": null,
+        "gain_a": {
+          "points": [
+            {
+              "time": 0.0,
+              "gain": 1.0
+            },
+            {
+              "time": 6.0,
+              "gain": 1.0
+            },
+            {
+              "time": 12.0,
+              "gain": 0.35
+            },
+            {
+              "time": 14.0,
+              "gain": 0.0
+            }
+          ]
+        },
+        "gain_b": {
+          "points": [
+            {
+              "time": 12.0,
+              "gain": 0.6
+            },
+            {
+              "time": 14.0,
+              "gain": 1.0
+            }
+          ]
+        },
+        "stages": 5
+      },
+      "morph": {
+        "curve": {
+          "type": "linear"
+        },
+        "min_steps": 16,
+        "bar_beats": 4.0,
+        "end_phase_correction": true
+      },
+      "primary": {
+        "enabled": true,
+        "mute": false,
+        "solo": false,
+        "label": "Primary",
+        "rhythm": {
+          "type": "straight"
+        },
+        "source": {
+          "component_a": "a_bass_1",
+          "component_b": "b_synth_0",
+          "frequency_a": null,
+          "frequency_b": null
+        },
+        "instrument": {
+          "kind": "noise_perc",
+          "attack_ms": 0.5,
+          "decay_ms": 90.0,
+          "sustain": 0.0,
+          "release_ms": 20.0,
+          "filter_hz": 2500.0,
+          "resonance": 0.6,
+          "fm_ratio": 1.0,
+          "fm_index": 0.0,
+          "reverb": 0.05,
+          "pitch_env": 0.0
+        },
+        "pitch": {
+          "type": "percussion",
+          "note": 37
+        },
+        "gain_db": -12.0,
+        "pan": -0.2,
+        "velocity": 100,
+        "velocity_min": 70,
+        "accent_strength": 0.6,
+        "accent_mode": "cycle_start",
+        "note_length": {
+          "type": "fraction",
+          "value": 0.5
+        },
+        "swing": 0.0,
+        "timing_variation_ms": 0.0,
+        "entrance": 4.0,
+        "exit": 14.0,
+        "fade_in": 0.5,
+        "fade_out": 3.0,
+        "phase_offset": 0.0,
+        "auto_phase": true,
+        "rotation": 0,
+        "steps_override": null,
+        "pulses_override": null,
+        "custom_pattern": null,
+        "midi_channel": 0
+      },
+      "secondary": {
+        "enabled": true,
+        "mute": false,
+        "solo": false,
+        "label": "Counter",
+        "rhythm": {
+          "type": "auto_euclidean"
+        },
+        "source": {
+          "component_a": null,
+          "component_b": null,
+          "frequency_a": null,
+          "frequency_b": null
+        },
+        "instrument": {
+          "kind": "hi_hat",
+          "attack_ms": 0.5,
+          "decay_ms": 60.0,
+          "sustain": 0.0,
+          "release_ms": 20.0,
+          "filter_hz": 7000.0,
+          "resonance": 0.3,
+          "fm_ratio": 1.0,
+          "fm_index": 0.0,
+          "reverb": 0.05,
+          "pitch_env": 0.0
+        },
+        "pitch": {
+          "type": "percussion",
+          "note": 42
+        },
+        "gain_db": -10.0,
+        "pan": 0.3,
+        "velocity": 90,
+        "velocity_min": 60,
+        "accent_strength": 0.6,
+        "accent_mode": "alternate",
+        "note_length": {
+          "type": "fraction",
+          "value": 0.5
+        },
+        "swing": 0.0,
+        "timing_variation_ms": 0.0,
+        "entrance": 5.0,
+        "exit": 14.0,
+        "fade_in": 1.0,
+        "fade_out": 3.0,
+        "phase_offset": 0.0,
+        "auto_phase": true,
+        "rotation": 0,
+        "steps_override": null,
+        "pulses_override": null,
+        "custom_pattern": null,
+        "midi_channel": 1
+      },
+      "counter": {
+        "type": "locked",
+        "ratio": {
+          "num": 1,
+          "den": 2
+        },
+        "rotation": 0
+      },
+      "locks": {
+        "pulses": false,
+        "steps": false,
+        "rotation": false,
+        "counter_ratio": false,
+        "primary": false,
+        "secondary": false,
+        "instruments": false,
+        "duration": false,
+        "curve": false,
+        "components": false
+      },
+      "seed": 1
+    }
+  }
+]
