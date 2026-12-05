@@ -59,7 +59,10 @@ so its average rate is 6 per second but the ear hears an 8 Hz grid with gaps,
 repeating every 2 s bar. This is what the brief's formula (`N = max(16, K)`)
 produces whenever K is below 16. The end, E(8,16), is an even 5.667 Hz and
 matches Track B exactly. The straight-pulse candidate matches both ends
-literally. Listen to both before choosing a default.
+literally.
+
+**Decision (5 Dec 2026, after listening):** the Euclidean morph stays the
+default; the straight pulse remains available as candidate 2.
 
 ## Other presets (known parameters)
 
