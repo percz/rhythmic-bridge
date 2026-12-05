@@ -354,7 +354,11 @@ class EngineController extends ChangeNotifier {
     } catch (e) {
       lastError = e.toString();
       _logLine('Config rejected: $e');
-      await refreshConfig();
+      try {
+        await refreshConfig();
+      } on EngineException {
+        // Nothing more to restore without an engine.
+      }
       notifyListeners();
     }
   }
