@@ -26,11 +26,16 @@ The six panels are stubs. Docs, build scripts and the Klang `.k` instruments
 2. `rb-transition`, Strudel corrections, the Klang generator, `rb-cli` and `rb-ffi` were built.
 3. All demos were verified; see `docs/ENGINE_VERIFICATION.md`. Widget-test fixtures are in `app/test/fixtures/`.
 
+## Status
+
+The app runs against the engine; see `docs/FEATURES.md`.
+
 ## Still to do
 
-1. Flutter panels (transport, source tracks, rhythm centre, controls, timeline and candidates).
-2. App integration test, screenshots, `docs/FEATURES.md`.
-3. Stretch: stem import, live MIDI, Max for Live.
+1. Try the exports in Ableton Live, Strudel and Klang Studio.
+2. Run the engine on real recordings (`scripts/run_local_bridge.sh`, run by a person).
+3. Tests for the interactive edits (ring taps, timeline drags, loops).
+4. Stretch: stem import, live MIDI, Max for Live.
 
 Detailed, ready-to-use specifications for every item are in
 `docs/handoff/briefs/` (the `*_BRIEF` constants and panel briefs inside the
