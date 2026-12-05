@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rhythmic_bridge/painters/circular_euclid_painter.dart';
 import 'package:rhythmic_bridge/panels/candidates_panel.dart';
 import 'package:rhythmic_bridge/panels/rhythm_center_panel.dart';
+import 'package:rhythmic_bridge/panels/source_track_panel.dart';
 import 'package:rhythmic_bridge/panels/transport_bar.dart';
 
 import 'support/fixtures.dart';
@@ -38,6 +39,25 @@ void main() {
     await tester.pump();
     // No native engine in tests: the call fails softly and is reported.
     expect(engine.lastError, isNotNull);
+  });
+
+  testWidgets('source panel lists components and selecting one patches the config', (tester) async {
+    final engine = fixtureEngine();
+    await pumpPanel(
+      tester,
+      const SizedBox(width: 340, height: 330, child: SourceTrackPanel(track: 'a')),
+      engine: engine,
+    );
+    final c = engine.analysisA!.components.first;
+    final label = '${c.frequencyHz.toStringAsFixed(2)} Hz';
+    expect(find.text(label), findsWidgets);
+    await tester.tap(find.text(label).first);
+    await tester.pump();
+    expect(((engine.config['primary'] as Map)['source'] as Map)['component_a'], isNotNull);
+    await tester.tap(find.text('Rhythm spectrum'));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    await tester.pump(const Duration(milliseconds: 200)); // let the config debounce fire
   });
 
   test('playhead angle is pi half way through a cycle', () {
