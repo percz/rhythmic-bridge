@@ -126,12 +126,7 @@ class _TransitionTimelinePanelState extends State<TransitionTimelinePanel> {
     final handles = _handles(e);
     return PanelFrame(
       title: 'Transition timeline',
-      actions: [
-        Text(
-          'click ruler: seek · shift-drag: loop · double-click: clear loop · drag handles to edit',
-          style: Theme.of(context).textTheme.labelSmall,
-        ),
-      ],
+      actions: [],
       child: Row(
         children: [
           SizedBox(

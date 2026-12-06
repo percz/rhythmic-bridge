@@ -3,7 +3,7 @@
 
 use crate::clock::VoiceClock;
 use rb_core::{CycleInfo, MorphSpec, RbError, RbResult, RhythmSpec, VoiceConfig, VoiceId};
-use rb_rhythm::{resolve_pattern, PatternContext};
+use rb_rhythm::{resolve_pattern, PatternContext, CHANGE_LEVEL};
 
 /// Hard cap on the number of cycles in one grid.
 pub const MAX_CYCLES: usize = 100_000;
@@ -108,6 +108,33 @@ fn check_positive(name: &str, v: f64) -> RbResult<()> {
 fn smoothstep(u: f64) -> f64 {
     let u = u.clamp(0.0, 1.0);
     u * u * (3.0 - 2.0 * u)
+}
+
+/// Smooth pattern changes: a note the next cycle no longer plays is softened
+/// to `CHANGE_LEVEL` in this one, and a note the previous cycle did not play
+/// is softened in its first, so notes fade out and in across a cycle instead
+/// of cutting. Only between cycles with the same step count whose patterns
+/// differ by a few notes (a wholesale change is left as it is).
+pub(crate) fn soften_changes(cycles: &mut [GridCycle]) {
+    for i in 1..cycles.len() {
+        let (before, after) = cycles.split_at_mut(i);
+        let (prev, cur) = (&mut before[i - 1].info.pattern, &mut after[0].info.pattern);
+        if prev.len() != cur.len() {
+            continue;
+        }
+        let changed = prev.steps.iter().zip(&cur.steps).filter(|(p, c)| p.active != c.active).count();
+        if changed == 0 || changed > (prev.len() / 4).max(2) {
+            continue;
+        }
+        for (p, c) in prev.steps.iter_mut().zip(cur.steps.iter_mut()) {
+            if p.active && !c.active {
+                p.level = p.level.min(CHANGE_LEVEL);
+            }
+            if c.active && !p.active {
+                c.level = c.level.min(CHANGE_LEVEL);
+            }
+        }
+    }
 }
 
 /// Build the grid: walk the master phase cycle by cycle.
@@ -223,6 +250,10 @@ pub fn build_grid(req: &GridRequest) -> RbResult<Grid> {
             step_times,
         });
         cycle_start = cycle_end;
+    }
+
+    if req.context.smooth_ends.is_some() {
+        soften_changes(&mut cycles);
     }
 
     // End-phase correction: a smooth warp of at most half a pulse.

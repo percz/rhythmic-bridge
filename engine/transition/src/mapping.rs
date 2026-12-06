@@ -4,7 +4,8 @@
 use crate::relationships::relationships;
 use crate::CONFIDENT;
 use rb_core::{
-    best_subdivision, AnalysisResult, Pattern, PatternKind, RbError, RbResult, Region, RhythmicComponent, TransitionConfig, VoiceConfig, DEFAULT_SUBDIVISIONS,
+    best_subdivision, AnalysisResult, BarAlignment, Pattern, PatternKind, RbError, RbResult, Region, RhythmicComponent, TimelineConfig, TrackBars,
+    TransitionConfig, VoiceConfig, DEFAULT_SUBDIVISIONS,
 };
 use rb_rhythm::extracted_pattern;
 
@@ -22,6 +23,9 @@ pub struct ResolvedSource {
     pub pulse_times_b: Vec<f64>,
     /// Track A's beat grid on the timeline (start alignment reference).
     pub beat_times_a: Vec<f64>,
+    /// Each track's bar starts on the timeline.
+    pub bars_a: Option<TrackBars>,
+    pub bars_b: Option<TrackBars>,
     pub extracted_a: Option<Pattern>,
     pub extracted_b: Option<Pattern>,
     /// Plain-English description of how the frequencies were chosen.
@@ -58,6 +62,75 @@ pub(crate) fn grid(anchor: f64, freq: f64, lo: f64, hi: f64) -> Vec<f64> {
         k += 1;
     }
     out
+}
+
+/// The bar starts of `bars` inside `[lo, hi)`.
+pub(crate) fn bar_times(bars: Option<TrackBars>, lo: f64, hi: f64) -> Vec<f64> {
+    match bars {
+        Some(b) if b.period > 0.0 && b.period.is_finite() => grid(b.anchor, 1.0 / b.period, lo, hi),
+        _ => Vec::new(),
+    }
+}
+
+/// Bar alignment of Track B: the timeline with its launch moved onto the
+/// nearest of `point + k · step` (the bridge's cycle starts) inside the
+/// transition, and its audio starting from its own bar start nearest the
+/// configured start point. `bars_b` are Track B's bar starts on the timeline
+/// as configured. `None` when there is nothing to align to or no such launch.
+pub(crate) fn align_track_b(
+    config: &TransitionConfig,
+    bars_b: Option<TrackBars>,
+    point: f64,
+    step: f64,
+    track_b_len: Option<f64>,
+) -> Option<(TimelineConfig, BarAlignment)> {
+    let tl = &config.timeline;
+    let bars = bars_b?;
+    if !(step > 0.0 && step.is_finite() && point.is_finite() && bars.period > 0.0 && bars.period.is_finite() && bars.anchor.is_finite()) {
+        return None;
+    }
+    let launch = tl.b_launch_abs();
+    let (lo, hi) = (tl.transition_start(), tl.transition_end());
+    let mut new_launch = point + ((launch - point) / step).round() * step;
+    if new_launch < lo - 1e-9 {
+        new_launch += step;
+    }
+    if new_launch > hi + 1e-9 {
+        new_launch -= step;
+    }
+    if new_launch < lo - 1e-9 || new_launch > hi + 1e-9 {
+        return None;
+    }
+    // Track B's bar starts in its own time, and the one nearest its start point.
+    let anchor = bars.anchor - launch + tl.b_start_time;
+    let mut start = anchor + ((tl.b_start_time - anchor) / bars.period).round() * bars.period;
+    while start < -1e-9 {
+        start += bars.period;
+    }
+    let start = start.max(0.0);
+    if track_b_len.is_some_and(|len| start >= len) {
+        return None;
+    }
+    let mut out = tl.clone();
+    out.b_launch = (new_launch - tl.pre_roll).clamp(0.0, tl.duration);
+    out.b_start_time = start;
+    Some((out, BarAlignment { launch_shift: new_launch - launch, start_shift: start - tl.b_start_time, cycle_shift: 0.0 }))
+}
+
+/// The plan note for a bar alignment.
+pub(crate) fn alignment_note(al: &BarAlignment, tl: &TimelineConfig) -> String {
+    let cycles = if al.cycle_shift.abs() > 5e-4 {
+        format!("the bridge's cycles moved {:+.0} ms onto Track A's bar start; ", al.cycle_shift * 1000.0)
+    } else {
+        String::new()
+    };
+    format!(
+        "Bar alignment: {cycles}Track B launches at {:.2} s ({:+.0} ms) from {:.2} s into its audio ({:+.0} ms), so its beat 1 enters on the bridge's 12 o'clock. Beat 1 is the analysed beat phase: shift it if a track's bars are counted from the wrong beat.",
+        tl.b_launch,
+        al.launch_shift * 1000.0,
+        tl.b_start_time,
+        al.start_shift * 1000.0
+    )
 }
 
 fn check_explicit(name: &str, f: f64) -> RbResult<f64> {
@@ -202,6 +275,31 @@ pub fn resolve_source(
     };
 
     let bar = |bpm: f64| config.morph.bar_beats * 60.0 / bpm;
+    // Bar starts: Track A's from its (snapped) beat grid, Track B's from its
+    // beat phase (snapped the same way), else from where each track enters
+    // the transition; each moved by its beat-1 shift.
+    let bars = |anchor: f64, bpm: f64, shift: i32| {
+        (bpm > 0.0 && bpm.is_finite() && anchor.is_finite()).then(|| TrackBars { anchor: anchor + shift as f64 * 60.0 / bpm, period: bar(bpm) })
+    };
+    let anchor_a = match a.and_then(|r| r.bpm.as_ref()) {
+        // The beat nearest the analysed beat phase (the grid is snapped to the component).
+        Some(e) => {
+            let want = offset_a + e.beat_phase_seconds;
+            beat_times_a.iter().copied().min_by(|x, y| (x - want).abs().total_cmp(&(y - want).abs())).unwrap_or(want)
+        }
+        None => tl.transition_start(),
+    };
+    let mut anchor_b = beat_phase(b).map(|ph| offset_b + ph).unwrap_or_else(|| tl.b_launch_abs());
+    if let (Some(c), false, Some(ph)) = (&comp_b, explicit_b, beat_phase(b).filter(|_| config.bpm_b > 0.0)) {
+        let p = c.period_seconds();
+        if p.is_finite() && p > 0.0 && p <= 60.0 / config.bpm_b {
+            // In Track B's own time, so the result does not depend on where
+            // the track sits on the timeline (bar alignment moves it).
+            anchor_b = offset_b + c.phase_seconds + ((ph - c.phase_seconds) / p).round() * p;
+        }
+    }
+    let bars_a = bars(anchor_a, config.bpm_a, config.bars.beat_shift_a);
+    let bars_b = bars(anchor_b, config.bpm_b, config.bars.beat_shift_b);
     let extracted_a = comp_a.as_ref().and_then(|c| extracted(c, bar(config.bpm_a), beat_phase(a).unwrap_or(0.0)));
     let extracted_b = comp_b.as_ref().and_then(|c| extracted(c, bar(config.bpm_b), beat_phase(b).unwrap_or(0.0)));
 
@@ -213,6 +311,8 @@ pub fn resolve_source(
         pulse_times_a,
         pulse_times_b,
         beat_times_a,
+        bars_a,
+        bars_b,
         extracted_a,
         extracted_b,
         how: how.join(" "),

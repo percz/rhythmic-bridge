@@ -59,6 +59,14 @@ enum Cmd {
         /// Single bridge: move every note onto the nearest pulse of Track A or Track B.
         #[arg(long)]
         pick_tracks: bool,
+        /// Line the bridge's cycle start up with the tracks' bar starts
+        /// (moves Track B's launch and start point; see docs/SINGLE_BRIDGE.md).
+        #[arg(long)]
+        align_bars: bool,
+        /// Morph: change the pattern one note at a time instead of a fresh
+        /// Euclidean pattern per cycle (see docs/MATHS.md §4).
+        #[arg(long)]
+        smooth_pattern: bool,
         #[arg(long, default_value = "out/demo")]
         out: PathBuf,
         /// Also write every audition mix to export/mixes/.
@@ -145,7 +153,7 @@ enum Cmd {
 fn main() {
     let cli = Cli::parse();
     let result = match cli.cmd {
-        Cmd::Demo { bpm_a, bpm_b, seconds, mode, candidate, algorithm, grid_offset, no_gating, density, fill, no_fill, follow_notes, pick_tracks, out, all_mixes, json_fixtures } => {
+        Cmd::Demo { bpm_a, bpm_b, seconds, mode, candidate, algorithm, grid_offset, no_gating, density, fill, no_fill, follow_notes, pick_tracks, align_bars, smooth_pattern, out, all_mixes, json_fixtures } => {
             let mut cfg = match algorithm.as_str() {
                 "single" => TransitionConfig::single_bridge_demo(bpm_a, bpm_b),
                 "morph" => TransitionConfig::demo(bpm_a, bpm_b),
@@ -185,6 +193,8 @@ fn main() {
             };
             cfg.single.follow_tracks = follow_notes;
             cfg.single.pick_from_tracks = pick_tracks;
+            cfg.bars.align = align_bars;
+            cfg.morph.smooth_pattern = smooth_pattern;
             if no_fill && algorithm == "single" {
                 cfg.secondary.enabled = false;
             }

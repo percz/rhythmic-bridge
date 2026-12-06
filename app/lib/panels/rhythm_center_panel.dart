@@ -9,7 +9,6 @@ import '../painters/linear_sequencer_painter.dart';
 import '../painters/morph_painter.dart';
 import '../widgets/centre_single.dart';
 import '../theme.dart';
-import '../util/format.dart';
 import '../widgets/panel_frame.dart';
 
 const _presets = [(3, 8), (5, 8), (7, 12), (5, 16), (7, 16), (11, 16), (12, 16)];
@@ -123,17 +122,12 @@ class _RhythmCenterPanelState extends State<RhythmCenterPanel> {
     return PanelFrame(
       title: 'Rhythm',
       accent: RbColors.primary,
-      actions: [
-        Text('absolute time', style: Theme.of(context).textTheme.labelSmall),
-        Switch(value: _absolute, onChanged: (v) => setState(() => _absolute = v)),
-      ],
       child: AnimatedBuilder(
         animation: Listenable.merge([clock, _scrub]),
         builder: (context, _) {
           final t = _displayTime(e, clock.value, plan);
           final p = plan.primary.cycleAt(t) ?? _nearest(plan.primary, t);
           final s = plan.secondary.cycleAt(t) ?? _nearest(plan.secondary, t);
-          final m = plan.morphSampleAt(t);
           final edit = _editVoice == VoiceId.primary ? p : s;
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -156,12 +150,6 @@ class _RhythmCenterPanelState extends State<RhythmCenterPanel> {
                                 if (c != null) _toggleStep(e, c, v, i, accent: accent);
                               },
                             ),
-                    ),
-                    SizedBox(
-                      width: 190,
-                      child: plan.single != null
-                          ? SingleReadout(single: plan.single!, cycle: p, t: t)
-                          : _Readout(p: p, s: s, m: m, ratio: plan.secondaryActualRatio, t: t, freqA: plan.freqA, freqB: plan.freqB),
                     ),
                   ],
                 ),
@@ -308,92 +296,15 @@ class _RingLegend extends StatelessWidget {
               ],
             ),
           ),
-      ],
-    );
-  }
-}
-
-class _Readout extends StatelessWidget {
-  const _Readout({
-    required this.p,
-    required this.s,
-    required this.m,
-    required this.ratio,
-    required this.t,
-    required this.freqA,
-    required this.freqB,
-  });
-  final CycleInfo? p;
-  final CycleInfo? s;
-  final MorphSample? m;
-  final double? ratio;
-  final double t;
-
-  /// Rhythmic frequencies (Hz) of the two tracks' chosen rhythms.
-  final double freqA;
-  final double freqB;
-
-  @override
-  Widget build(BuildContext context) {
-    final style = Theme.of(context).textTheme.bodySmall!.copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
-    Widget voice(String name, Color c, CycleInfo? x) => Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            name,
-            style: style.copyWith(color: c, fontWeight: FontWeight.w600),
-          ),
-          if (x == null)
-            Text('—', style: style)
-          else ...[
-            Text(x.pattern.describe(), style: style.copyWith(fontSize: 14, color: RbColors.text)),
-            Text('K ${x.pulses} · N ${x.steps} · rot ${x.rotation}', style: style),
-            Text('${x.duration.toStringAsFixed(3)} s · ${x.frequencyHz.toStringAsFixed(3)} Hz', style: style),
-            Text('virtual ${x.virtualBpm.toStringAsFixed(1)} BPM', style: style),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(width: 2, height: 9, margin: const EdgeInsets.symmetric(horizontal: 2.5), color: RbColors.textDim),
+            const SizedBox(width: 4),
+            const Text('Bar start', style: TextStyle(fontSize: 9, color: RbColors.textDim)),
           ],
-        ],
-      ),
-    );
-    // A track's pulse rate, and how many of its pulses fit the primary cycle
-    // on screen (compare with the primary's K).
-    Widget track(String name, Color c, double f) => Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            name,
-            style: style.copyWith(color: c, fontWeight: FontWeight.w600),
-          ),
-          if (f <= 0)
-            Text('—', style: style)
-          else
-            Text(
-              p == null ? '${f.toStringAsFixed(3)} Hz' : '${f.toStringAsFixed(3)} Hz · ${(f * p!.duration).toStringAsFixed(1)} per cycle',
-              style: style,
-            ),
-        ],
-      ),
-    );
-    return FittedBox(
-      fit: BoxFit.scaleDown,
-      alignment: Alignment.centerLeft,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Text(formatTime(t), style: style.copyWith(fontSize: 13, color: RbColors.text)),
-          Text('morph ${((m?.progress ?? 0) * 100).toStringAsFixed(0)} %', style: style),
-          const SizedBox(height: 10),
-          track('TRACK A', RbColors.trackA, freqA),
-          voice('PRIMARY', RbColors.primary, p),
-          voice('SECONDARY', RbColors.secondary, s),
-          track('TRACK B', RbColors.trackB, freqB),
-          if (ratio != null) Text('counter ratio ${ratio!.toStringAsFixed(3)} (actual)', style: style),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
@@ -492,17 +403,6 @@ class _Linear extends StatelessWidget {
     final c = plan.primary.cycleAt(time) ?? (plan.primary.cycles.isEmpty ? null : plan.primary.cycles.first);
     final window = absolute ? (time - 2.0, time + 2.0) : (c?.start ?? 0.0, c?.end ?? 1.0);
     final style = Theme.of(context).textTheme.bodySmall!;
-    String info(VoiceId v) {
-      final voice = plan.voice(v);
-      if (v == VoiceId.sourceA || v == VoiceId.sourceB) {
-        final f = v == VoiceId.sourceA ? plan.freqA : plan.freqB;
-        return '${f.toStringAsFixed(3)} Hz source';
-      }
-      final x = voice.cycleAt(time);
-      if (x == null) return '—';
-      return 'K${x.pulses} N${x.steps} ${x.duration.toStringAsFixed(2)}s ${x.frequencyHz.toStringAsFixed(2)}Hz r${x.rotation}';
-    }
-
     return Row(
       children: [
         SizedBox(
@@ -533,20 +433,6 @@ class _Linear extends StatelessWidget {
             ),
           ),
         ),
-        SizedBox(
-          width: 170,
-          child: Column(
-            children: [
-              for (final v in LinearSequencerPainter.rowsFor(plan))
-                Expanded(
-                  child: Align(
-                    alignment: Alignment.centerRight,
-                    child: Text(info(v), style: style.copyWith(fontSize: 10)),
-                  ),
-                ),
-            ],
-          ),
-        ),
       ],
     );
   }
@@ -570,11 +456,8 @@ class _Morph extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final m = plan.morphSampleAt(time);
     final c = plan.primary.cycleAt(time);
     final style = Theme.of(context).textTheme.bodySmall!;
-    final first = plan.morphTable.isEmpty ? null : plan.morphTable.first;
-    final last = plan.morphTable.isEmpty ? null : plan.morphTable.last;
     return Row(
       children: [
         SizedBox(
@@ -621,18 +504,6 @@ class _Morph extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.end,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                if (first != null && last != null) ...[
-                  Text('${first.frequencyHz.toStringAsFixed(2)} → ${last.frequencyHz.toStringAsFixed(2)} Hz', style: style),
-                  Text(
-                    'K ${first.pulses} → ${last.pulses} · ${first.bpm.toStringAsFixed(0)} → ${last.bpm.toStringAsFixed(0)} BPM',
-                    style: style,
-                  ),
-                ],
-                if (m != null)
-                  Text(
-                    'now ${(m.progress * 100).toStringAsFixed(0)} % · ${m.frequencyHz.toStringAsFixed(3)} Hz · K${m.pulses}/${m.steps} · phase ${m.phase.toStringAsFixed(1)}',
-                    style: style.copyWith(color: RbColors.text, fontSize: 10),
-                  ),
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [

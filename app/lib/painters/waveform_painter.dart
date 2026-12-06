@@ -61,7 +61,10 @@ class AnalysisRegionPainter extends CustomPainter {
     // Grab tabs at mid-height.
     final tab = Paint()..color = color;
     for (final ex in [x0, x1]) {
-      canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(ex, size.height / 2), width: 6, height: 18), const Radius.circular(2)), tab);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(ex, size.height / 2), width: 6, height: 18), const Radius.circular(2)),
+        tab,
+      );
     }
     // Label inside the band when it fits.
     final label = TextPainter(

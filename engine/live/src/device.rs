@@ -5,7 +5,10 @@
 //! The `.amxd` file is the container Live writes for a Max Audio Effect: an
 //! `ampf` header, a `meta` chunk and a `ptch` chunk holding an `mx@c` bundle
 //! (the patcher JSON plus its file list). The JavaScript is not frozen into
-//! the device; it is written next to it, where Max finds it.
+//! the device. Max does not search a User Library device's own folder, so
+//! the script is also written to Max's user Library folders
+//! (`~/Documents/Max 9/Library`, `~/Documents/Max 8/Library`), which it
+//! always searches.
 
 use serde_json::{json, Value};
 use std::io;
@@ -15,6 +18,8 @@ use std::path::{Path, PathBuf};
 pub const DEVICE_FILE: &str = "Rhythmic Bridge Link.amxd";
 /// The script's file name (the device refers to it by this name).
 pub const JS_FILE: &str = "rb_link.js";
+/// Max [receive] name the instances share commands on.
+pub const CMD_RECEIVE: &str = "rb_link_cmd";
 /// The script itself.
 pub const JS_SOURCE: &str = include_str!("../device/rb_link.js");
 
@@ -35,13 +40,14 @@ pub fn patcher() -> Value {
     let width = 260.0;
     let boxes = vec![
         newobj("obj-1", "live.thisdevice", 1, 3, &["bang", "int", "int"], [20.0, 20.0, 90.0, 22.0]),
-        newobj("obj-2", &format!("js {JS_FILE}"), 1, 2, &["", ""], [20.0, 90.0, 120.0, 22.0]),
+        newobj("obj-2", &format!("js {JS_FILE}"), 2, 3, &["", "", ""], [20.0, 90.0, 120.0, 22.0]),
         newobj("obj-3", &format!("udpsend 127.0.0.1 {}", crate::LISTEN_PORT), 1, 0, &[], [20.0, 160.0, 150.0, 22.0]),
         newobj("obj-4", &format!("udpreceive {}", crate::SEND_PORT), 1, 1, &[""], [160.0, 20.0, 110.0, 22.0]),
         newobj("obj-5", "plugin~", 2, 2, &["signal", "signal"], [320.0, 20.0, 60.0, 22.0]),
         newobj("obj-6", "plugout~", 2, 0, &[], [320.0, 160.0, 60.0, 22.0]),
         json!({"box": {
-            "id": "obj-7", "maxclass": "message", "text": "Rhythmic Bridge Link: starting",
+            "id": "obj-7", "maxclass": "message",
+            "text": "Waiting for rb_link.js. If this stays, Max cannot find it: see docs/ABLETON_LIVE.md",
             "numinlets": 2, "numoutlets": 1, "outlettype": [""],
             "patching_rect": [160.0, 130.0, 240.0, 22.0],
             "presentation": 1, "presentation_rect": [6.0, 34.0, width - 12.0, 40.0],
@@ -54,11 +60,15 @@ pub fn patcher() -> Value {
         }}),
         json!({"box": {
             "id": "obj-9", "maxclass": "comment",
-            "text": "Audio passes through unchanged. Reports this Live set to the Rhythmic Bridge app on this Mac.",
+            "text": "Put it on each song's track. Audio passes through unchanged; the app records this track from here when it samples it.",
             "numinlets": 1, "numoutlets": 0, "linecount": 3,
             "patching_rect": [20.0, 250.0, 240.0, 45.0],
             "presentation": 1, "presentation_rect": [6.0, 82.0, width - 12.0, 45.0],
         }}),
+        // Records this track's audio (as it leaves the devices before this one) for the app.
+        newobj("obj-10", "sfrecord~ 2", 2, 1, &["signal"], [320.0, 220.0, 80.0, 22.0]),
+        // Commands from whichever instance holds the UDP port, shared with every instance.
+        newobj("obj-11", &format!("r {CMD_RECEIVE}"), 0, 1, &[""], [160.0, 60.0, 110.0, 22.0]),
     ];
     let lines = vec![
         line("obj-1", 0, "obj-2", 0),
@@ -67,6 +77,10 @@ pub fn patcher() -> Value {
         line("obj-2", 1, "obj-7", 0),
         line("obj-5", 0, "obj-6", 0),
         line("obj-5", 1, "obj-6", 1),
+        line("obj-5", 0, "obj-10", 0),
+        line("obj-5", 1, "obj-10", 1),
+        line("obj-2", 2, "obj-10", 0),
+        line("obj-11", 0, "obj-2", 1),
     ];
     json!({"patcher": {
         "fileversion": 1,
@@ -141,7 +155,8 @@ pub fn amxd_bytes(mac_time: u32) -> Vec<u8> {
     out
 }
 
-/// Write the device and its script into `dir` (created if needed). Existing
+/// Write the device and its script into `dir` (created if needed), and the
+/// script into every Max user Library folder ([`max_library_dirs`]). Existing
 /// files of the same names are replaced; nothing else is touched.
 pub fn install(dir: &Path) -> io::Result<Vec<PathBuf>> {
     std::fs::create_dir_all(dir)?;
@@ -151,7 +166,21 @@ pub fn install(dir: &Path) -> io::Result<Vec<PathBuf>> {
     let js = dir.join(JS_FILE);
     std::fs::write(&device, amxd_bytes(mac))?;
     std::fs::write(&js, JS_SOURCE)?;
-    Ok(vec![device, js])
+    let mut files = vec![device, js];
+    for lib in max_library_dirs() {
+        std::fs::create_dir_all(&lib)?;
+        let f = lib.join(JS_FILE);
+        std::fs::write(&f, JS_SOURCE)?;
+        files.push(f);
+    }
+    Ok(files)
+}
+
+/// `~/Documents/Max N/Library` for each Max version that has a user folder.
+pub fn max_library_dirs() -> Vec<PathBuf> {
+    let Some(home) = std::env::var_os("HOME") else { return Vec::new() };
+    let docs = PathBuf::from(home).join("Documents");
+    ["Max 9", "Max 8"].iter().map(|v| docs.join(v)).filter(|d| d.is_dir()).map(|d| d.join("Library")).collect()
 }
 
 /// Where Live keeps Max Audio Effect presets in the User Library.

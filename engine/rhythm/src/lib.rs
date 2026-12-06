@@ -18,6 +18,7 @@ pub mod counter;
 pub mod extracted;
 pub mod patterns;
 pub mod resolve;
+pub mod smooth;
 
 pub use align::{best_rotation, pattern_similarity};
 pub use bjorklund::{bjorklund, MAX_STEPS};
@@ -25,3 +26,4 @@ pub use counter::{actual_ratio, counter_pulses};
 pub use extracted::{extracted_pattern, resample_pattern};
 pub use patterns::{apply_accents, euclidean, polymetric, presets, rotate, straight, EuclidPreset};
 pub use resolve::{resolve_pattern, PatternContext, ResolvedPattern};
+pub use smooth::{smooth_pattern, CHANGE_LEVEL};

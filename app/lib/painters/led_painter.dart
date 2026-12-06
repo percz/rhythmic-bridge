@@ -36,7 +36,10 @@ class LedPainter extends CustomPainter {
         size.shortestSide * 0.5,
         Paint()
           ..shader = RadialGradient(
-            colors: [color.withValues(alpha: 0.55 * level), color.withValues(alpha: 0)],
+            colors: [
+              color.withValues(alpha: 0.55 * level),
+              color.withValues(alpha: 0),
+            ],
           ).createShader(Rect.fromCircle(center: c, radius: size.shortestSide * 0.5)),
       );
     }

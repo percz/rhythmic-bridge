@@ -1,15 +1,92 @@
 //! Composing the complete transition plan from a configuration.
 
-use crate::mapping::resolve_source;
+use crate::mapping::{align_track_b, alignment_note, bar_times, resolve_source, ResolvedSource};
 use crate::nudges::plan_nudges;
 use rb_core::{
-    AnalysisResult, CounterConfig, Marker, MorphSpec, RbResult, TransitionConfig, TransitionPlan, VoiceEvents, VoiceId,
+    AnalysisResult, BarAlignment, CounterConfig, Marker, MorphSpec, RbResult, TransitionConfig, TransitionPlan, VoiceEvents, VoiceId,
 };
 use rb_rhythm::PatternContext;
 use rb_sequencer::{build_grid, component_click_events, counter_from_grid, morph_table, voice_from_grid, CounterScheduleRequest, GridRequest};
 
 fn marker(time: f64, label: &str, kind: &str) -> Marker {
     Marker { time, label: label.into(), kind: kind.into() }
+}
+
+/// (pulses, steps) of the automatic Euclidean pattern at the start and at
+/// the end of the morph: the two patterns smooth pattern changes run between.
+fn morph_ends(spec: &MorphSpec) -> [(u32, u32); 2] {
+    let (start, end) = (spec.state_at_progress(0.0), spec.state_at_progress(1.0));
+    [(start.pulses, start.steps), (end.pulses, end.steps)]
+}
+
+/// The primary voice's grid request. With bar alignment its first cycle
+/// starts on a bar start of Track A instead of any beat; `correct_end`
+/// allows the end-phase correction (when the configuration asks for it).
+fn primary_request(config: &TransitionConfig, src: &ResolvedSource, correct_end: bool) -> GridRequest {
+    let tl = &config.timeline;
+    let p_win = (tl.abs(config.primary.entrance), tl.abs(config.primary.exit));
+    let s_win = (tl.abs(config.secondary.entrance), tl.abs(config.secondary.exit));
+    let mut grid_window = p_win;
+    if matches!(config.counter, CounterConfig::Locked { .. }) && config.secondary.enabled {
+        grid_window = (p_win.0.min(s_win.0), p_win.1.max(s_win.1));
+    }
+    let mut voice = config.primary.clone();
+    let mut align_start = src.beat_times_a.clone();
+    if config.bars.align {
+        let bars = bar_times(src.bars_a, grid_window.0 - 1e-9, tl.total_duration());
+        if !bars.is_empty() {
+            align_start = bars;
+            voice.auto_phase = true;
+        }
+    }
+    let morph = MorphSpec {
+        bpm_a: config.bpm_a,
+        bpm_b: config.bpm_b,
+        freq_a: src.freq_a,
+        freq_b: src.freq_b,
+        curve: config.morph.curve.clone(),
+        min_steps: config.morph.min_steps,
+        bar_beats: config.morph.bar_beats,
+    };
+    let smooth_ends = config.morph.smooth_pattern.then(|| morph_ends(&morph));
+    GridRequest {
+        voice: VoiceId::Primary,
+        config: voice,
+        morph,
+        morph_window: tl.morph_window_abs(),
+        grid_window,
+        align_start,
+        align_end: src.pulse_times_b.clone(),
+        context: PatternContext {
+            extracted_a: src.extracted_a.clone(),
+            extracted_b: src.extracted_b.clone(),
+            custom: config.primary.custom_pattern.clone(),
+            bar_beats: config.morph.bar_beats,
+            smooth_ends,
+        },
+        end_phase_correction: correct_end && config.morph.end_phase_correction,
+    }
+}
+
+/// Bar alignment for the morph: the configuration with Track B moved so that
+/// one of its bars starts on the first cycle after the morph. Track B's
+/// position does not change the grid (the end-phase correction is off), so
+/// the grid is built once here to find that cycle.
+fn align_morph(
+    config: &TransitionConfig,
+    a: Option<&AnalysisResult>,
+    b: Option<&AnalysisResult>,
+    track_a_len: Option<f64>,
+    track_b_len: Option<f64>,
+) -> RbResult<Option<(TransitionConfig, BarAlignment)>> {
+    let src = resolve_source(config, &config.primary, a, b, track_a_len, track_b_len)?;
+    let grid = build_grid(&primary_request(config, &src, false))?;
+    let morph_end = config.timeline.morph_window_abs().1;
+    let first_after = grid.cycles.iter().map(|c| c.info.start).find(|t| *t >= morph_end - 1e-9);
+    let (Some(point), Some(bars)) = (first_after, src.bars_b) else {
+        return Ok(None);
+    };
+    Ok(align_track_b(config, src.bars_b, point, bars.period, track_b_len).map(|(timeline, al)| (TransitionConfig { timeline, ..config.clone() }, al)))
 }
 
 /// Compose the transition: resolve the source rhythms, build the primary
@@ -28,46 +105,44 @@ pub fn compose(
     if config.algorithm == rb_core::BridgeAlgorithm::SingleEuclidean {
         return crate::single::compose_single(config, a, b, track_a_len, track_b_len);
     }
+    // Bar alignment: Track B is moved first, then everything is composed
+    // from the moved timeline.
+    let aligned = if config.bars.align { align_morph(config, a, b, track_a_len, track_b_len)? } else { None };
+    let alignment = aligned.as_ref().map(|x| x.1);
+    let config = aligned.as_ref().map_or(config, |x| &x.0);
     let tl = &config.timeline;
     let total = tl.total_duration();
     let src = resolve_source(config, &config.primary, a, b, track_a_len, track_b_len)?;
-    let morph = MorphSpec {
-        bpm_a: config.bpm_a,
-        bpm_b: config.bpm_b,
-        freq_a: src.freq_a,
-        freq_b: src.freq_b,
-        curve: config.morph.curve.clone(),
-        min_steps: config.morph.min_steps,
-        bar_beats: config.morph.bar_beats,
-    };
-    let morph_window = tl.morph_window_abs();
     let p_win = (tl.abs(config.primary.entrance), tl.abs(config.primary.exit));
     let s_win = (tl.abs(config.secondary.entrance), tl.abs(config.secondary.exit));
-    let locked = matches!(config.counter, CounterConfig::Locked { .. });
-    let mut grid_window = p_win;
-    if locked && config.secondary.enabled {
-        grid_window = (p_win.0.min(s_win.0), p_win.1.max(s_win.1));
-    }
-    let context = PatternContext {
-        extracted_a: src.extracted_a.clone(),
-        extracted_b: src.extracted_b.clone(),
-        custom: config.primary.custom_pattern.clone(),
-        bar_beats: config.morph.bar_beats,
-    };
-    let grid = build_grid(&GridRequest {
-        voice: VoiceId::Primary,
-        config: config.primary.clone(),
-        morph: morph.clone(),
-        morph_window,
-        grid_window,
-        align_start: src.beat_times_a.clone(),
-        align_end: src.pulse_times_b.clone(),
-        context: context.clone(),
-        end_phase_correction: config.morph.end_phase_correction,
-    })?;
-    let mut primary = voice_from_grid(&grid, &config.primary, VoiceId::Primary, p_win, config.seed)?;
+    // Track B was moved onto the grid, so the grid is not warped onto Track B.
+    let request = primary_request(config, &src, alignment.is_none());
+    let grid = build_grid(&request)?;
+    let (morph, morph_window, context) = (request.morph.clone(), request.morph_window, request.context.clone());
+    let mut primary = voice_from_grid(&grid, &request.config, VoiceId::Primary, p_win, config.seed)?;
 
     let mut notes = vec![src.how.clone()];
+    if let Some([start, end]) = request.context.smooth_ends {
+        match config.primary.rhythm {
+            rb_core::RhythmSpec::AutoEuclidean if start.1 != end.1 => notes.push(format!(
+                "Smooth pattern changes are not used: the step count changes across the morph ({} → {}), so the two patterns share no grid.",
+                start.1, end.1
+            )),
+            rb_core::RhythmSpec::AutoEuclidean if start.0 != end.0 => notes.push(format!(
+                "Smooth pattern changes: between E({},{}) and E({},{}) the pattern changes one note at a time. Notes both patterns play stay where they are; a note is softened in its last cycle before it leaves and its first after it arrives. The cycles in between are not Euclidean.",
+                start.0, start.1, end.0, end.1
+            )),
+            rb_core::RhythmSpec::EuclideanMorph { .. } => {
+                notes.push("Smooth pattern changes: the notes move one at a time from the start pattern to the end pattern, softened as they leave and arrive.".to_string())
+            }
+            _ => {}
+        }
+    }
+    if let Some(al) = &alignment {
+        notes.push(alignment_note(al, tl));
+    } else if config.bars.align {
+        notes.push("Bar alignment: the bridge starts on Track A's bar start. Track B could not be moved onto a cycle start inside the transition, so it launches where the timeline says.".to_string());
+    }
     // Follow the tracks' notes (the same settings as the single bridge):
     // every voice with a fixed pitch plays Track A's notes, then Track B's.
     let fixed = |v: &rb_core::VoiceConfig| match v.pitch {
@@ -123,16 +198,23 @@ pub fn compose(
                 }
             };
             notes.push(how);
+            // The counter's own clock has its own end patterns.
+            let secondary_context = PatternContext { smooth_ends: config.morph.smooth_pattern.then(|| morph_ends(&spec)), ..secondary_context };
             let g2 = build_grid(&GridRequest {
                 voice: VoiceId::Secondary,
                 config: config.secondary.clone(),
                 morph: spec,
                 morph_window,
                 grid_window: s_win,
-                align_start: src.beat_times_a.clone(),
+                align_start: if config.bars.align {
+                    let bars = bar_times(src.bars_a, s_win.0 - 1e-9, total);
+                    if bars.is_empty() { src.beat_times_a.clone() } else { bars }
+                } else {
+                    src.beat_times_a.clone()
+                },
                 align_end,
                 context: secondary_context,
-                end_phase_correction: config.morph.end_phase_correction,
+                end_phase_correction: request.end_phase_correction,
             })?;
             (voice_from_grid(&g2, &config.secondary, VoiceId::Secondary, s_win, config.seed.wrapping_add(1))?, None)
         }
@@ -211,6 +293,9 @@ pub fn compose(
         single: None,
         gated: Vec::new(),
         note_follow,
+        bars_a: src.bars_a,
+        bars_b: src.bars_b,
+        bar_alignment: alignment,
     };
     // A pitched counter voice follows too, in its own register.
     if let (Some(f), Some(note)) = (&follow, fixed(&config.secondary)) {

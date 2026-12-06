@@ -10,16 +10,21 @@
 //! | `/rb/tracks` | `{"count": n}`: tracks at index ≥ n are gone |
 //! | `/rb/track` | `{"index", "name", "color", "clips": [{"slot", "name", "file", "audio", "warp", "length"}]}` |
 //! | `/rb/play` | `[{"i", "p", "f", "m", "pos"}]`: per track the playing and fired slot, output meter, playing clip position (beats) |
+//! | `/rb/here` | `{"id", "track", "name", "recording"}`: every instance, every 2 s (track −1 = Master) |
+//! | `/rb/recording` | `{"seq", "track", "path", "seconds"}`: recording has started |
+//! | `/rb/recorded` | `{"seq", "track", "path"}`: the file is closed and can be read |
 //!
-//! To the device (to [`SEND_PORT`]): `/rb/fire track slot`, `/rb/stop track`,
-//! `/rb/rescan`.
+//! To the device (to [`SEND_PORT`]), each starting with a command id `seq`
+//! (several instances may pass the same packet on; the id lets them act once):
+//! `/rb/fire seq track slot`, `/rb/stop seq track`, `/rb/rescan seq`,
+//! `/rb/record seq track seconds path`, `/rb/record_stop seq`.
 
 use crate::osc::{self, Arg, Message};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::io;
 use std::net::{SocketAddr, UdpSocket};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -80,6 +85,31 @@ pub struct LiveSong {
     pub signature_denominator: u32,
 }
 
+/// A Rhythmic Bridge Link device in the set.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct LiveDevice {
+    pub id: String,
+    /// Index of the track it is on; −1 = Master, other negatives = elsewhere.
+    pub track: i32,
+    pub name: String,
+    pub seconds_since: f64,
+}
+
+/// A recording of one track, made by the device on it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct LiveRecording {
+    pub seq: i32,
+    pub track: i32,
+    pub seconds: f64,
+    /// The file the device writes (an AIFF in the app's temporary folder).
+    pub path: String,
+    /// "requested", "recording", "done", or "unanswered" (no device on that
+    /// track answered within [`TIMEOUT`]).
+    pub state: String,
+    /// Seconds since recording started (0 before).
+    pub elapsed: f64,
+}
+
 /// Everything known about the Live set.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct LiveState {
@@ -93,11 +123,58 @@ pub struct LiveState {
     pub messages: u64,
     /// The last message that could not be read.
     pub last_problem: Option<String>,
+    /// Devices heard from within [`TIMEOUT`].
+    pub devices: Vec<LiveDevice>,
+    /// The latest recording asked for.
+    pub recording: Option<LiveRecording>,
+}
+
+impl LiveState {
+    /// A device sits on `track`, so it can be recorded directly.
+    pub fn has_device_on(&self, track: i32) -> bool {
+        self.devices.iter().any(|d| d.track == track)
+    }
 }
 
 struct Inner {
     state: LiveState,
     last: Option<Instant>,
+    devices: Vec<(LiveDevice, Instant)>,
+    requested: Option<Instant>,
+    started: Option<Instant>,
+}
+
+impl Inner {
+    /// Messages that need the clock; the rest go to [`apply`].
+    fn take(&mut self, m: &Message) -> Result<(), String> {
+        let json = || -> Result<Value, String> {
+            let t = m.args.first().and_then(Arg::as_str).ok_or("expected one JSON string argument")?;
+            serde_json::from_str(t).map_err(|e| e.to_string())
+        };
+        match m.address.as_str() {
+            "/rb/here" => {
+                let v = json()?;
+                let d = LiveDevice { id: text(&v, "id"), track: i(&v, "track", -2) as i32, name: text(&v, "name"), seconds_since: 0.0 };
+                self.devices.retain(|(x, _)| x.id != d.id);
+                self.devices.push((d, Instant::now()));
+                self.devices.retain(|(_, t)| t.elapsed() < TIMEOUT * 4);
+            }
+            "/rb/recording" | "/rb/recorded" => {
+                let v = json()?;
+                let seq = i(&v, "seq", 0) as i32;
+                if let Some(r) = self.state.recording.as_mut().filter(|r| r.seq == seq) {
+                    if m.address == "/rb/recording" {
+                        r.state = "recording".into();
+                        self.started = Some(Instant::now());
+                    } else {
+                        r.state = "done".into();
+                    }
+                }
+            }
+            _ => return apply(&mut self.state, m),
+        }
+        Ok(())
+    }
 }
 
 /// A running link. Dropping it stops the listener.
@@ -108,6 +185,7 @@ pub struct LiveLink {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
     listen_port: u16,
+    seq: AtomicI32,
 }
 
 impl std::fmt::Debug for LiveLink {
@@ -124,7 +202,7 @@ impl LiveLink {
         let listen_port = socket.local_addr()?.port();
         socket.set_read_timeout(Some(Duration::from_millis(200)))?;
         let rx = socket.try_clone()?;
-        let inner = Arc::new(Mutex::new(Inner { state: LiveState::default(), last: None }));
+        let inner = Arc::new(Mutex::new(Inner { state: LiveState::default(), last: None, devices: Vec::new(), requested: None, started: None }));
         let stop = Arc::new(AtomicBool::new(false));
         let (inner2, stop2) = (Arc::clone(&inner), Arc::clone(&stop));
         let thread = std::thread::Builder::new().name("rb-live-link".into()).spawn(move || {
@@ -136,7 +214,7 @@ impl LiveLink {
                         let mut g = inner2.lock().unwrap_or_else(|p| p.into_inner());
                         for m in &msgs {
                             g.state.messages += 1;
-                            if let Err(e) = apply(&mut g.state, m) {
+                            if let Err(e) = g.take(m) {
                                 g.state.last_problem = Some(format!("{}: {e}", m.address));
                             }
                         }
@@ -150,7 +228,18 @@ impl LiveLink {
                 }
             }
         })?;
-        Ok(LiveLink { inner, socket, device: SocketAddr::from(([127, 0, 0, 1], send_port)), stop, thread: Some(thread), listen_port })
+        // Command ids start from the clock so a restarted app never repeats
+        // ids the device has just seen.
+        let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| (d.as_millis() % 1_000_000_000) as i32).unwrap_or(1);
+        Ok(LiveLink {
+            inner,
+            socket,
+            device: SocketAddr::from(([127, 0, 0, 1], send_port)),
+            stop,
+            thread: Some(thread),
+            listen_port,
+            seq: AtomicI32::new(seed.max(1)),
+        })
     }
 
     pub fn listen_port(&self) -> u16 {
@@ -168,26 +257,75 @@ impl LiveLink {
         let age = g.last.map(|t| t.elapsed());
         s.seconds_since_message = age.map(|a| a.as_secs_f64());
         s.connected = age.is_some_and(|a| a < TIMEOUT);
+        s.devices = g
+            .devices
+            .iter()
+            .filter(|(_, t)| t.elapsed() < TIMEOUT)
+            .map(|(d, t)| LiveDevice { seconds_since: t.elapsed().as_secs_f64(), ..d.clone() })
+            .collect();
+        s.devices.sort_by_key(|d| d.track);
+        if let Some(r) = s.recording.as_mut() {
+            r.elapsed = match (r.state.as_str(), g.started) {
+                ("recording" | "done", Some(t)) => t.elapsed().as_secs_f64(),
+                _ => 0.0,
+            };
+            if r.state == "requested" && g.requested.is_some_and(|t| t.elapsed() > TIMEOUT) {
+                r.state = "unanswered".into();
+            }
+        }
         s
     }
 
-    fn send(&self, address: &str, args: Vec<Arg>) -> io::Result<()> {
-        self.socket.send_to(&osc::encode(&Message { address: address.into(), args }), self.device).map(|_| ())
+    /// Send a command with a fresh id; returns the id.
+    fn send(&self, address: &str, args: Vec<Arg>) -> io::Result<i32> {
+        let seq = self.seq.fetch_add(1, Ordering::Relaxed);
+        let mut all = vec![Arg::Int(seq)];
+        all.extend(args);
+        self.socket.send_to(&osc::encode(&Message { address: address.into(), args: all }), self.device)?;
+        Ok(seq)
     }
 
     /// Launch the clip in `slot` of `track` (Live applies its launch quantisation).
     pub fn fire(&self, track: i32, slot: i32) -> io::Result<()> {
-        self.send("/rb/fire", vec![Arg::Int(track), Arg::Int(slot)])
+        self.send("/rb/fire", vec![Arg::Int(track), Arg::Int(slot)]).map(|_| ())
     }
 
     /// Stop the clips of `track`.
     pub fn stop_track(&self, track: i32) -> io::Result<()> {
-        self.send("/rb/stop", vec![Arg::Int(track)])
+        self.send("/rb/stop", vec![Arg::Int(track)]).map(|_| ())
     }
 
     /// Ask the device to report the set's tracks and clips again now.
     pub fn rescan(&self) -> io::Result<()> {
-        self.send("/rb/rescan", vec![])
+        self.send("/rb/rescan", vec![]).map(|_| ())
+    }
+
+    /// Ask the device on `track` to record `seconds` of it into `path`
+    /// (replacing any recording in progress). Returns the command id.
+    pub fn record(&self, track: i32, seconds: f64, path: &str) -> io::Result<i32> {
+        let mut g = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        let seq = self.send("/rb/record", vec![Arg::Int(track), Arg::Float(seconds as f32), Arg::Str(path.into())])?;
+        g.state.recording = Some(LiveRecording { seq, track, seconds, path: path.into(), state: "requested".into(), elapsed: 0.0 });
+        g.requested = Some(Instant::now());
+        g.started = None;
+        Ok(seq)
+    }
+
+    /// Stop the recording now; the device then reports it done as usual.
+    pub fn record_stop(&self) -> io::Result<()> {
+        let seq = self.inner.lock().unwrap_or_else(|p| p.into_inner()).state.recording.as_ref().map(|r| r.seq);
+        match seq {
+            Some(s) => self.send("/rb/record_stop", vec![Arg::Int(s)]).map(|_| ()),
+            None => Ok(()),
+        }
+    }
+
+    /// Forget the recording (after its file has been read, or to cancel it).
+    pub fn clear_recording(&self) {
+        let mut g = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        g.state.recording = None;
+        g.requested = None;
+        g.started = None;
     }
 }
 
@@ -334,6 +472,24 @@ mod tests {
         assert!(apply(&mut s, &Message { address: "/rb/song".into(), args: vec![] }).is_err());
         assert!(apply(&mut s, &msg("/rb/track", r#"{"index":-1}"#)).is_err());
         assert_eq!(s, LiveState::default());
+    }
+
+    #[test]
+    fn devices_and_recordings_are_tracked() {
+        let mut g = Inner { state: LiveState::default(), last: None, devices: Vec::new(), requested: None, started: None };
+        g.take(&msg("/rb/here", r#"{"id":"rb1","track":2,"name":"Song","recording":0}"#)).unwrap();
+        g.take(&msg("/rb/here", r#"{"id":"rb1","track":3,"name":"Moved","recording":0}"#)).unwrap();
+        assert_eq!(g.devices.len(), 1);
+        assert_eq!(g.devices[0].0.track, 3);
+        g.state.recording = Some(LiveRecording { seq: 7, track: 3, seconds: 16.0, path: "/tmp/x.aif".into(), state: "requested".into(), elapsed: 0.0 });
+        // Another recording's reports are ignored.
+        g.take(&msg("/rb/recording", r#"{"seq":6,"track":3}"#)).unwrap();
+        assert_eq!(g.state.recording.as_ref().unwrap().state, "requested");
+        g.take(&msg("/rb/recording", r#"{"seq":7,"track":3}"#)).unwrap();
+        assert_eq!(g.state.recording.as_ref().unwrap().state, "recording");
+        assert!(g.started.is_some());
+        g.take(&msg("/rb/recorded", r#"{"seq":7,"track":3,"path":"/tmp/x.aif"}"#)).unwrap();
+        assert_eq!(g.state.recording.as_ref().unwrap().state, "done");
     }
 
     #[test]

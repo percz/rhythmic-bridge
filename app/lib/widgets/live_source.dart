@@ -45,7 +45,7 @@ class LiveSourceView extends StatelessWidget {
         ? 'Starting the Live link…'
         : ok
         ? 'Live ${l.liveVersion} · ${l.tempo.toStringAsFixed(1)} BPM · ${l.playing ? 'playing' : 'stopped'} · ${l.tracks.length} tracks'
-        : 'Waiting for the Rhythmic Bridge Link device in Live (port ${l.listenPort})';
+        : 'Waiting for Live (Setup › Install Ableton Live Device)';
     return Row(
       children: [
         Container(
@@ -61,22 +61,6 @@ class LiveSourceView extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
           ),
         ),
-        if (!ok)
-          Tooltip(
-            message:
-                'Writes the Max for Live device to Live\'s User Library (Presets › Audio Effects › Max Audio Effect › Rhythmic Bridge). '
-                'Put it on any track; it passes audio through unchanged.',
-            child: TextButton(
-              style: _compact,
-              onPressed: () async {
-                final dir = await live.installDevice();
-                if (dir != null && context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Device written to $dir')));
-                }
-              },
-              child: const Text('Install device…', style: TextStyle(fontSize: 10)),
-            ),
-          ),
       ],
     );
   }
@@ -111,10 +95,8 @@ class LiveSourceView extends StatelessWidget {
   List<Widget> _trackA(BuildContext context, LiveController live, TextStyle small) {
     final l = live.link;
     final cap = live.status.capture;
-    final sm = live.status.sampling;
+    final sm = live.progress;
     final src = live.aLiveTrack;
-    final inputNames = [for (final d in live.inputs) d.name];
-    final channels = live.inputs.where((d) => d.name == cap?.device).firstOrNull?.channels ?? cap?.deviceChannels ?? 2;
     return [
       Row(
         children: [
@@ -127,7 +109,7 @@ class LiveSourceView extends StatelessWidget {
                 for (final t in l?.tracks ?? const <LiveTrack>[])
                   DropdownMenuItem(
                     value: t.index,
-                    child: Text(_trackLabel(t), overflow: TextOverflow.ellipsis),
+                    child: Text('${_trackLabel(t)}${l!.hasDeviceOn(t.index) ? '  · device' : ''}', overflow: TextOverflow.ellipsis),
                   ),
               ],
               onChanged: (v) => live.setATrack(v == null || v < 0 ? null : v),
@@ -146,54 +128,19 @@ class LiveSourceView extends StatelessWidget {
           ),
         ],
       ),
-      Row(
-        children: [
-          Text('Input ', style: small),
-          Expanded(
-            child: _dropdown<String>(
-              value: cap?.device,
-              hint: 'Choose the input Live sends Track A to',
-              items: [
-                for (final n in inputNames)
-                  DropdownMenuItem(
-                    value: n,
-                    child: Text(n, overflow: TextOverflow.ellipsis),
-                  ),
-              ],
-              onChanged: (v) => v == null ? null : live.openInput(v, 0),
-            ),
-          ),
-          const SizedBox(width: 6),
-          SizedBox(
-            width: 52,
-            child: _dropdown<int>(
-              value: cap?.firstChannel,
-              items: [
-                for (var c = 0; c < channels; c += 2)
-                  DropdownMenuItem(value: c, child: Text(c + 1 < channels ? '${c + 1}/${c + 2}' : '${c + 1}')),
-              ],
-              onChanged: (v) => cap == null || v == null ? null : live.openInput(cap.device, v),
-            ),
-          ),
-          IconButton(
-            iconSize: 14,
-            visualDensity: VisualDensity.compact,
-            tooltip: 'List the inputs again',
-            onPressed: live.refreshInputs,
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
-      if (cap != null) _meter(cap.peak, cap.error),
+      if (live.aDirect && src != null)
+        _meter(src.meter, false, 'Live track level')
+      else if (cap != null)
+        _meter(cap.peak, cap.error, 'Input level'),
       const SizedBox(height: 3),
       _sampleState(context, live, small, cap, sm, src),
     ];
   }
 
-  Widget _meter(double peak, bool error) {
+  Widget _meter(double peak, bool error, String what) {
     final v = peak.clamp(0.0, 1.0);
     return Tooltip(
-      message: error ? 'The input stream reported an error' : 'Input level',
+      message: error ? 'The input stream reported an error' : what,
       child: SizedBox(
         height: 3,
         child: LinearProgressIndicator(
@@ -205,17 +152,33 @@ class LiveSourceView extends StatelessWidget {
     );
   }
 
-  Widget _sampleState(BuildContext context, LiveController live, TextStyle small, CaptureInfo? cap, SamplingInfo? sm, LiveTrack? src) {
-    if (cap == null) {
-      return Text(
-        'Track A is sampled from an audio input: send its Live track to a loopback device (for example BlackHole) and choose it here. '
-        'Or load its clip\'s file below.',
-        style: small,
-        maxLines: 3,
-        overflow: TextOverflow.ellipsis,
+  Widget _sampleState(BuildContext context, LiveController live, TextStyle small, CaptureInfo? cap, SampleProgress? sm, LiveTrack? src) {
+    if (sm == null && cap == null && !live.aDirect) {
+      final clip = src?.playingClip;
+      return Row(
+        children: [
+          Expanded(
+            child: Tooltip(
+              message:
+                  'Put the Rhythmic Bridge Link device on the song\'s track in Live: it records the track directly. '
+                  'Or route the track to a loopback input and choose it in Setup › Audio Input for Sampling.',
+              child: Text(
+                src == null ? 'Add the Live device to each song\'s track to sample it' : 'Add the Live device to ${src.name} to sample it',
+                style: small,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
+          if (src != null && clip?.filePath != null)
+            TextButton(
+              style: _compact,
+              onPressed: () => live.useClipFile('a', src, clip!),
+              child: const Text('Use file', style: TextStyle(fontSize: 10)),
+            ),
+        ],
       );
     }
-    if (sm != null && sm.track == 'a') {
+    if (sm != null) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -229,7 +192,9 @@ class LiveSourceView extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  '${sm.captured.toStringAsFixed(1)} / ${sm.needed.round()} s · ${sm.label}',
+                  sm.waiting
+                      ? 'asking the Live device… · ${sm.label}'
+                      : '${sm.captured.toStringAsFixed(1)} / ${sm.needed.round()} s · ${sm.label} · ${sm.direct ? 'from the Live track' : 'from the input'}',
                   style: small.copyWith(color: RbColors.text),
                   overflow: TextOverflow.ellipsis,
                 ),

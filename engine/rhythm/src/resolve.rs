@@ -2,6 +2,7 @@
 
 use crate::extracted::resample_pattern;
 use crate::patterns::{apply_accents, euclidean, polymetric, rotate, straight};
+use crate::smooth::smooth_pattern;
 use crate::MAX_STEPS;
 use rb_core::{MorphState, Pattern, PatternKind, RbError, RbResult, RhythmSpec, TrackId, VoiceConfig};
 
@@ -17,11 +18,15 @@ pub struct PatternContext {
     pub custom: Option<Pattern>,
     /// Beats in the virtual bar (4 by default).
     pub bar_beats: f64,
+    /// Smooth pattern changes (`MorphConfig::smooth_pattern`): `Some` turns
+    /// them on, with the (pulses, steps) of the automatic Euclidean pattern
+    /// at the start and at the end of the morph.
+    pub smooth_ends: Option<[(u32, u32); 2]>,
 }
 
 impl Default for PatternContext {
     fn default() -> Self {
-        PatternContext { extracted_a: None, extracted_b: None, custom: None, bar_beats: 4.0 }
+        PatternContext { extracted_a: None, extracted_b: None, custom: None, bar_beats: 4.0, smooth_ends: None }
     }
 }
 
@@ -43,6 +48,15 @@ pub struct ResolvedPattern {
     /// Master-phase pulses spanned by one cycle, so that the cycle lasts
     /// `cycle_pulses / frequency_hz`. Normally equal to `pulses`.
     pub cycle_pulses: u32,
+}
+
+/// A smoothed pattern keeps the Euclidean name when it is that pattern.
+fn named(smooth: Pattern, euclid: &Pattern) -> Pattern {
+    if smooth.steps.iter().map(|s| s.active).eq(euclid.steps.iter().map(|s| s.active)) {
+        euclid.clone()
+    } else {
+        smooth
+    }
 }
 
 fn lerp_round(a: f64, b: f64, p: f64) -> f64 {
@@ -82,7 +96,24 @@ pub fn resolve_pattern(spec: &RhythmSpec, state: &MorphState, voice: &VoiceConfi
             }
             n = n.min(MAX_STEPS);
             k = k.min(n);
-            (euclidean(k, n, 0)?, state.frequency_hz, if k == 0 { state_pulses } else { k })
+            // Smooth changes: between the two end patterns, one note at a time.
+            let smooth = match ctx.smooth_ends {
+                Some(ends) if voice.pulses_override.is_none() => {
+                    let fit = |(pulses, steps): (u32, u32)| {
+                        let steps = voice.steps_override.unwrap_or(steps).clamp(1, MAX_STEPS);
+                        (pulses.min(steps), steps)
+                    };
+                    let ((ka, na), (kb, nb)) = (fit(ends[0]), fit(ends[1]));
+                    if na == n && nb == n && ka != kb {
+                        smooth_pattern(&euclidean(ka, n, 0)?, &euclidean(kb, n, 0)?, k, state.progress)
+                    } else {
+                        None
+                    }
+                }
+                _ => None,
+            };
+            let plain = euclidean(k, n, 0)?;
+            (smooth.map_or(plain.clone(), |p| named(p, &plain)), state.frequency_hz, if k == 0 { state_pulses } else { k })
         }
         RhythmSpec::FixedEuclidean { pulses, steps, rotation } => {
             let p = euclidean(*pulses, *steps, *rotation)?;
@@ -93,7 +124,15 @@ pub fn resolve_pattern(spec: &RhythmSpec, state: &MorphState, voice: &VoiceConfi
             let n = (lerp_round(start.steps as f64, end.steps as f64, p) as u32).clamp(1, MAX_STEPS);
             let k = (lerp_round(start.pulses as f64, end.pulses as f64, p) as u32).min(n);
             let r = lerp_round(start.rotation as f64, end.rotation as f64, p) as i32;
-            (euclidean(k, n, r)?, state.frequency_hz, if k == 0 { state_pulses } else { k })
+            let plain = euclidean(k, n, r)?;
+            // Smooth changes: the notes move one at a time from the start
+            // pattern to the end pattern (rotations included).
+            let smooth = if ctx.smooth_ends.is_some() && start.steps.clamp(1, MAX_STEPS) == n && end.steps.clamp(1, MAX_STEPS) == n {
+                smooth_pattern(&euclidean(start.pulses.min(n), n, start.rotation)?, &euclidean(end.pulses.min(n), n, end.rotation)?, k, p)
+            } else {
+                None
+            };
+            (smooth.map_or(plain.clone(), |s| named(s, &plain)), state.frequency_hz, if k == 0 { state_pulses } else { k })
         }
         RhythmSpec::Extracted { track, steps } => {
             let src = match track {

@@ -9,6 +9,7 @@ import 'panels/rhythm_center_panel.dart';
 import 'panels/source_track_panel.dart';
 import 'panels/transition_timeline_panel.dart';
 import 'panels/transport_bar.dart';
+import 'setup_menu.dart';
 import 'theme.dart';
 
 /// Five-region layout from the brief: transport on top, source tracks on the
@@ -31,6 +32,7 @@ class _AppShellState extends State<AppShell> with SingleTickerProviderStateMixin
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _clock = context.read<TransportClock>()..attach(this);
+      SetupMenu.attach(context);
     });
   }
 

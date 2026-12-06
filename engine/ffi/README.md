@@ -72,4 +72,8 @@ candidates are exactly the serde shapes of the `rb-core` types
 | `sample_start` | `track, seconds (4–120), label?` | `live_status`; counts from now. |
 | `sample_cancel` | — | `live_status` |
 | `sample_finish` (job) | `early?` | `track_info`. The recording becomes the track (named by `label`), is analysed whole and the plan is recomposed. Without `early`, an error until `seconds` are in. |
+| `live_record` | `track, track_index, seconds (4–120), label?` | `live_status`. Asks the Rhythmic Bridge Link device on that Live track to record it into a temporary AIFF; progress is `link.recording` (`state`: requested, recording, done, unanswered; `elapsed`). Error if no device is on that track. |
+| `live_record_stop` | — | `{}`; the device stops early and reports the file done. |
+| `live_record_cancel` | — | `live_status`; stops, deletes the file, forgets it. |
+| `live_record_finish` (job) | — | `track_info`. Once `done`: reads and deletes the file, then as `sample_finish`. |
 | `clean_caches` | — | removed paths |

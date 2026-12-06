@@ -173,24 +173,97 @@ pub fn sample_finish(shared: &Shared, jobs: &Arc<Jobs>, req: &Value) -> Res {
     e.sampling = None;
     drop(e);
     let shared = Arc::clone(shared);
-    let id = jobs.spawn(move |p| {
-        p.set(0.05);
-        let t = sm.track;
-        let len = buf.duration_seconds();
-        let a = analyze_region(&buf, Region::new(0.0, len), SourceRef::track(t), &AnalysisParams::default(), &|x| p.set(0.05 + x * 0.85)).map_err(s)?;
-        let mut e = lock(&shared);
-        let mut ts = TrackState::new(buf, None, false);
-        ts.label = Some(format!("{} (sampled {len:.0} s)", sm.label));
-        e.tracks[idx(t)] = Some(ts);
-        e.bpm_user_set[idx(t)] = false;
-        e.candidates.clear();
-        e.plan = None;
-        e.bridge = None;
-        adopt_analysis(&mut e, t, a);
-        if e.track(TrackId::A).is_some() && e.track(TrackId::B).is_some() {
-            e.recompose().map_err(s)?;
+    let id = jobs.spawn(move |p| adopt_sample(&shared, sm.track, buf, &sm.label, &|x| p.set(x)));
+    Ok(json!({"job": id}))
+}
+
+/// Make `buf` track `t` (named `label`), analyse all of it and recompose.
+fn adopt_sample(shared: &Shared, t: TrackId, buf: rb_core::AudioBuffer, label: &str, progress: &dyn Fn(f32)) -> Res {
+    progress(0.05);
+    let len = buf.duration_seconds();
+    let a = analyze_region(&buf, Region::new(0.0, len), SourceRef::track(t), &AnalysisParams::default(), &|x| progress(0.05 + x * 0.85)).map_err(s)?;
+    let mut e = lock(shared);
+    let mut ts = TrackState::new(buf, None, false);
+    ts.label = Some(format!("{label} (sampled {len:.0} s)"));
+    e.tracks[idx(t)] = Some(ts);
+    e.bpm_user_set[idx(t)] = false;
+    e.candidates.clear();
+    e.plan = None;
+    e.bridge = None;
+    adopt_analysis(&mut e, t, a);
+    if e.track(TrackId::A).is_some() && e.track(TrackId::B).is_some() {
+        e.recompose().map_err(s)?;
+    }
+    Ok(track_info(&e, t))
+}
+
+/// Ask the Rhythmic Bridge Link device on Live track `track_index` to record
+/// `seconds` of it, for `track` ("a"). The device writes the file itself:
+/// the audio comes straight from the Live track, no audio input involved.
+pub fn record(shared: &Shared, req: &Value) -> Res {
+    let t = crate::commands::track(req)?;
+    let index = int(req, "track_index")? as i32;
+    let seconds = req.get("seconds").and_then(Value::as_f64).unwrap_or(16.0);
+    if !(4.0..=120.0).contains(&seconds) {
+        return Err("\"seconds\" must be 4..120".into());
+    }
+    let label = req.get("label").and_then(Value::as_str).unwrap_or("Live track").to_string();
+    let dir = std::env::temp_dir().join("rhythmic_bridge");
+    std::fs::create_dir_all(&dir).map_err(s)?;
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    let path = dir.join(format!("live_track_{index}_{stamp}.aif"));
+    let mut e = lock(shared);
+    let link = e.live.as_ref().ok_or("the Live link is not running")?;
+    if !link.state().has_device_on(index) {
+        return Err(format!("no Rhythmic Bridge Link device on Live track {}", index + 1));
+    }
+    link.record(index, seconds, &path.display().to_string()).map_err(s)?;
+    e.live_record = Some((t, label));
+    Ok(status(&e))
+}
+
+/// Stop the recording early (the device then reports it done).
+pub fn record_stop(shared: &Shared) -> Res {
+    with_link(shared, |l| l.record_stop())
+}
+
+/// Drop the recording (stopping it if it is running) and its file.
+pub fn record_cancel(shared: &Shared) -> Res {
+    let mut e = lock(shared);
+    if let Some(l) = e.live.as_ref() {
+        let _ = l.record_stop();
+        if let Some(r) = l.state().recording {
+            let _ = std::fs::remove_file(&r.path);
         }
-        Ok(track_info(&e, t))
+        l.clear_recording();
+    }
+    e.live_record = None;
+    Ok(status(&e))
+}
+
+/// Read the finished recording (once the device reports it done) as the
+/// track, delete the temporary file, analyse and recompose.
+pub fn record_finish(shared: &Shared, jobs: &Arc<Jobs>) -> Res {
+    let mut e = lock(shared);
+    let link = e.live.as_ref().ok_or("the Live link is not running")?;
+    let r = link.state().recording.ok_or("nothing is being recorded")?;
+    if r.state != "done" {
+        return Err(format!("the recording is {}", r.state));
+    }
+    link.clear_recording();
+    let (t, label) = e.live_record.take().unwrap_or((TrackId::A, "Live track".into()));
+    drop(e);
+    let shared = Arc::clone(shared);
+    let id = jobs.spawn(move |p| {
+        let path = std::path::PathBuf::from(&r.path);
+        let buf = rb_audio::load_audio(&path).map_err(|x| format!("cannot read the recording {}: {x}", path.display()));
+        // The recording is the app's own temporary copy: remove it either way.
+        let _ = std::fs::remove_file(&path);
+        let buf = buf?;
+        if buf.duration_seconds() < 1.0 {
+            return Err("the recording is empty: is the track playing, and is the device after any instruments?".into());
+        }
+        adopt_sample(&shared, t, buf, &label, &|x| p.set(x))
     });
     Ok(json!({"job": id}))
 }

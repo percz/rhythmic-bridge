@@ -48,6 +48,10 @@ class _SourceTrackPanelState extends State<SourceTrackPanel> {
 
   Map<String, dynamic> _timeline(EngineController e) => (e.config['timeline'] as Map?)?.cast<String, dynamic>() ?? {};
 
+  /// The timeline Track B is heard on: the plan's when bar alignment moved
+  /// its launch and start point, else the configured one.
+  Map<String, dynamic> _heardTimeline(EngineController e) => e.plan?.barAlignment != null ? e.plan!.timeline : _timeline(e);
+
   String? _selected(EngineController e, String voice) => ((e.config[voice] as Map?)?['source'] as Map?)?['component_$_side']?.toString();
 
   /// Seconds after the transition start that Track A is heard: where its gain
@@ -81,8 +85,9 @@ class _SourceTrackPanelState extends State<SourceTrackPanel> {
       final at = _aTransitionTime(tl, duration);
       return t + (at - pre);
     }
-    final bStart = (tl['b_start_time'] as num?)?.toDouble() ?? 0;
-    final launch = pre + ((tl['b_launch'] as num?)?.toDouble() ?? 12);
+    final heard = _heardTimeline(e);
+    final bStart = (heard['b_start_time'] as num?)?.toDouble() ?? 0;
+    final launch = pre + ((heard['b_launch'] as num?)?.toDouble() ?? 12);
     return t < launch ? null : bStart + t - launch;
   }
 
@@ -280,7 +285,7 @@ class _SourceTrackPanelState extends State<SourceTrackPanel> {
         (set != null ? ((set['start'] as num).toDouble(), (set['end'] as num).toDouble()) : null) ??
         (analysis != null ? (analysis.regionStart, analysis.regionEnd) : null) ??
         (infoRegion != null && infoRegion.length == 2 ? ((infoRegion[0] as num).toDouble(), (infoRegion[1] as num).toDouble()) : null);
-    final marker = _isA ? _aTransitionTime(tl, d) : ((tl['b_start_time'] as num?)?.toDouble() ?? 0);
+    final marker = _isA ? _aTransitionTime(tl, d) : ((_heardTimeline(e)['b_start_time'] as num?)?.toDouble() ?? 0);
     return LayoutBuilder(
       builder: (context, box) {
         double toT(double x) => (x / box.maxWidth).clamp(0.0, 1.0) * d;

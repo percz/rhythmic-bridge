@@ -121,8 +121,52 @@ class LiveController extends ChangeNotifier {
     return c == null || c.name.isEmpty ? t.name : '${t.name} · ${c.name}';
   }
 
+  /// What is being sampled for Track A now, by either route: straight from
+  /// the Live track (its Rhythmic Bridge Link device records it), or from the
+  /// audio input.
+  SampleProgress? get progress {
+    final rec = link?.recording;
+    final label = _recLabel;
+    if (label != null && rec != null && (rec.state == 'requested' || rec.state == 'recording' || rec.state == 'done')) {
+      return SampleProgress(
+        captured: rec.elapsed.clamp(0, rec.seconds).toDouble(),
+        needed: rec.seconds,
+        label: label,
+        direct: true,
+        waiting: rec.state == 'requested',
+      );
+    }
+    final sm = status.sampling;
+    if (sm != null && sm.track == 'a') {
+      return SampleProgress(captured: sm.captured, needed: sm.needed, label: sm.label, direct: false, waiting: false);
+    }
+    return null;
+  }
+
+  /// Track A's Live track has a Rhythmic Bridge Link device, so it is
+  /// recorded directly.
+  bool get aDirect {
+    final t = aLiveTrack;
+    return t != null && (link?.hasDeviceOn(t.index) ?? false);
+  }
+
+  /// Label of the direct recording in progress (null = none).
+  String? _recLabel;
+
   Future<void> _sampleLogic() async {
-    if (status.capture == null || _finishing) return;
+    if (_finishing) return;
+    final rec = link?.recording;
+    if (_recLabel != null && rec != null) {
+      if (rec.state == 'done') {
+        await _finishDirect();
+        return;
+      }
+      if (rec.state == 'unanswered') {
+        error = 'The Rhythmic Bridge Link device on that Live track did not answer';
+        await cancelSampling();
+        return;
+      }
+    }
     final sm = status.sampling;
     if (sm != null && sm.track == 'a' && sm.ready) {
       await _finish(early: false);
@@ -130,7 +174,7 @@ class LiveController extends ChangeNotifier {
     }
     final t = aLiveTrack;
     final key = t != null && t.isPlaying ? '${t.index}:${t.playingSlot}' : null;
-    if (sm != null && sm.track == 'a') {
+    if (progress != null) {
       // The clip changed while sampling: start again on the new one.
       if (key != null && key != _sampledKey) await _start(t!, key);
       return;
@@ -139,17 +183,31 @@ class LiveController extends ChangeNotifier {
   }
 
   Future<void> _start(LiveTrack t, String key) async {
+    _sampledKey = key;
+    final direct = link?.hasDeviceOn(t.index) ?? false;
+    if (!direct && status.capture == null) {
+      error = 'To sample ${t.name}, add the Rhythmic Bridge Link device to its track in Live (or choose an input in Setup)';
+      return;
+    }
+    if (progress != null) await cancelSampling();
+    final label = _label(t);
     try {
-      final r = await engine.command({'cmd': 'sample_start', 'track': 'a', 'seconds': sampleSeconds, 'label': _label(t)});
+      final Object? r;
+      if (direct) {
+        r = await engine.command({'cmd': 'live_record', 'track': 'a', 'track_index': t.index, 'seconds': sampleSeconds, 'label': label});
+        _recLabel = label;
+      } else {
+        r = await engine.command({'cmd': 'sample_start', 'track': 'a', 'seconds': sampleSeconds, 'label': label});
+      }
       if (r is Map) status = LiveStatus.fromJson(r.cast<String, dynamic>());
-      _sampledKey = key;
       error = null;
-      engine.logLine('Sampling Track A from Live: ${_label(t)}');
+      engine.logLine('Sampling Track A ${direct ? 'straight from Live' : 'from the audio input'}: $label');
     } on EngineException catch (e) {
       error = e.message;
     }
   }
 
+  /// Audio-input route: take the sample as Track A.
   Future<void> _finish({required bool early}) async {
     _finishing = true;
     final label = status.sampling?.label;
@@ -164,16 +222,32 @@ class LiveController extends ChangeNotifier {
     }
   }
 
+  /// Direct route: read the device's recording as Track A.
+  Future<void> _finishDirect() async {
+    _finishing = true;
+    final label = _recLabel;
+    _recLabel = null;
+    try {
+      final r = await engine.runJob({'cmd': 'live_record_finish'}, 'Analysing the recording of Track A');
+      if (r != null) {
+        lastSampledLabel = label;
+        await engine.refreshAll();
+      }
+    } finally {
+      _finishing = false;
+    }
+  }
+
   /// Sample Track A's Live track again from now, whether or not it is playing.
   Future<void> sampleNow() async {
     final t = aLiveTrack;
-    final key = t == null ? 'manual' : '${t.index}:${t.playingSlot}';
     if (t != null) {
-      await _start(t, key);
+      await _start(t, '${t.index}:${t.playingSlot}');
     } else {
       try {
+        if (progress != null) await cancelSampling();
         await engine.command({'cmd': 'sample_start', 'track': 'a', 'seconds': sampleSeconds, 'label': 'Live input'});
-        _sampledKey = key;
+        _sampledKey = 'manual';
       } on EngineException catch (e) {
         error = e.message;
       }
@@ -182,14 +256,28 @@ class LiveController extends ChangeNotifier {
   }
 
   /// Use what has been sampled so far (at least 4 s).
-  Future<void> useSampleNow() => _finish(early: true);
+  Future<void> useSampleNow() async {
+    if (_recLabel != null) {
+      try {
+        // The device stops, closes the file and reports it done.
+        await engine.command({'cmd': 'live_record_stop'});
+      } on EngineException catch (e) {
+        error = e.message;
+      }
+      notifyListeners();
+      return;
+    }
+    await _finish(early: true);
+  }
 
   Future<void> cancelSampling() async {
     try {
-      await engine.command({'cmd': 'sample_cancel'});
+      if (_recLabel != null) await engine.command({'cmd': 'live_record_cancel'});
+      if (status.sampling != null) await engine.command({'cmd': 'sample_cancel'});
     } on EngineException catch (e) {
       error = e.message;
     }
+    _recLabel = null;
     notifyListeners();
   }
 
@@ -258,13 +346,13 @@ class LiveController extends ChangeNotifier {
     }
   }
 
-  /// Write the Max for Live device into Live's User Library.
-  Future<String?> installDevice() async {
+  /// Write the Max for Live device into Live's User Library; the files written.
+  Future<List<String>?> installDevice() async {
     try {
       final r = await engine.command({'cmd': 'live_install_device'});
-      final dir = r is Map ? r['dir']?.toString() : null;
-      engine.logLine('Wrote the Rhythmic Bridge Link device to $dir');
-      return dir;
+      final files = r is Map && r['files'] is List ? [for (final f in r['files'] as List) f.toString()] : <String>[];
+      engine.logLine('Wrote the Rhythmic Bridge Link device: ${files.join(', ')}');
+      return files;
     } on EngineException catch (e) {
       error = e.message;
       notifyListeners();

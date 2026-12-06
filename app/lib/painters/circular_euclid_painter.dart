@@ -49,7 +49,9 @@ class RingGeometry {
 /// that just sounded. The tracks' pulses sit at their true times, not on the
 /// bridge grid. A track's rhythm is fixed, so where it is not sounding
 /// (Track B before its launch, Track A after it has faded) its pulse rate
-/// continues with the same dots; only sounding pulses flash.
+/// continues with the same dots; only sounding pulses flash. A radial tick
+/// marks where each track's own bar starts (`plan.bars_a` / `bars_b`), so it
+/// shows how far each track's downbeat is from the cycle's 12 o'clock.
 class CircularEuclidPainter extends CustomPainter {
   CircularEuclidPainter({
     required this.time,
@@ -84,6 +86,8 @@ class CircularEuclidPainter extends CustomPainter {
     if (p != null) {
       _source(canvas, g, p, plan.sourceA, plan.freqA, true, g.rim, RbColors.trackA);
       _source(canvas, g, p, plan.sourceB, plan.freqB, false, g.core, RbColors.trackB);
+      _barStarts(canvas, g, p, plan.barsA, g.rim, RbColors.trackA);
+      _barStarts(canvas, g, p, plan.barsB, g.core, RbColors.trackB);
     }
     _ring(canvas, g, p, plan.primary, g.outer, RbColors.primary, primaryDim);
     final s = secondary;
@@ -159,6 +163,29 @@ class CircularEuclidPainter extends CustomPainter {
       final f = age >= 0 && age < flash ? 1 - age / flash : 0.0;
       if (f > 0) canvas.drawCircle(q, 7 + 4 * f, Paint()..color = color.withValues(alpha: 0.35 * f));
       canvas.drawCircle(q, 3.2 + 1.5 * f, Paint()..color = Color.lerp(color, Colors.white, 0.6 * f)!);
+    }
+  }
+
+  /// Most bar marks on one ring (a very short cycle against a long bar never
+  /// gets near this; it only bounds the loop).
+  static const _maxBars = 64;
+
+  /// A radial tick across ring `r` wherever the track's bar starts within
+  /// cycle `c`: the track's own "12 o'clock", to compare with the cycle's.
+  void _barStarts(Canvas canvas, RingGeometry g, CycleInfo c, (double, double)? bars, double r, Color color) {
+    if (bars == null || c.duration <= 0) return;
+    final (anchor, period) = bars;
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 2.5
+      ..strokeCap = StrokeCap.round;
+    var k = ((c.start - anchor) / period).ceil();
+    for (var n = 0; n < _maxBars; n++, k++) {
+      final t = anchor + k * period;
+      if (t >= c.end - 1e-9) break;
+      final a = -math.pi / 2 + 2 * math.pi * (t - c.start) / c.duration;
+      final dir = Offset(math.cos(a), math.sin(a));
+      canvas.drawLine(g.center + dir * (r - 9), g.center + dir * (r + 9), paint);
     }
   }
 

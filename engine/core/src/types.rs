@@ -307,11 +307,15 @@ pub struct Step {
     pub accent: bool,
     /// Per-step velocity scale 0..1 (1 = full).
     pub velocity: f32,
+    /// Overall level 0..1 of the step's note, applied to its final velocity
+    /// (1 = full). Smooth pattern changes use it to soften a note in its
+    /// last cycle before it leaves and its first after it arrives.
+    pub level: f32,
 }
 
 impl Default for Step {
     fn default() -> Self {
-        Step { active: false, accent: false, velocity: 1.0 }
+        Step { active: false, accent: false, velocity: 1.0, level: 1.0 }
     }
 }
 
@@ -1000,6 +1004,33 @@ pub struct NoteFollow {
     pub change_time: f64,
 }
 
+/// Where a track's bars start on the audition timeline: `anchor + k · period`
+/// for every integer k. From the track's beat grid, taking the analysed beat
+/// phase as beat 1 (downbeats are not detected separately).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct TrackBars {
+    pub anchor: f64,
+    /// Seconds per bar (`morph.bar_beats` beats at the track's BPM).
+    pub period: f64,
+}
+
+/// What bar alignment (`TransitionConfig::bars`) changed. The plan's own
+/// `config.timeline` holds the moved launch and start point, so the audition
+/// and the exports use them; the configuration it was composed from is not
+/// changed.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct BarAlignment {
+    /// Seconds Track B's launch moved (+ = later).
+    pub launch_shift: f64,
+    /// Seconds the point Track B's audio starts from moved (+ = later).
+    pub start_shift: f64,
+    /// Seconds the bridge's cycles moved to start on Track A's bar (single
+    /// bridge; 0 for the morph, whose first cycle simply starts there).
+    pub cycle_shift: f64,
+}
+
 /// The complete generated transition: events for both bridge voices, click
 /// representations of the selected source rhythms, the morph table and
 /// markers. All times are audition-timeline seconds.
@@ -1026,6 +1057,11 @@ pub struct TransitionPlan {
     pub gated: Vec<NoteEvent>,
     /// Present when the bridge follows the tracks' notes.
     pub note_follow: Option<NoteFollow>,
+    /// Each track's bar starts (drawn on the rings).
+    pub bars_a: Option<TrackBars>,
+    pub bars_b: Option<TrackBars>,
+    /// Present when bar alignment moved Track B.
+    pub bar_alignment: Option<BarAlignment>,
 }
 
 impl TransitionPlan {

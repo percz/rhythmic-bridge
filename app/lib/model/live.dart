@@ -84,7 +84,15 @@ class LiveSet {
     required this.tracks,
     required this.listenPort,
     required this.problem,
+    required this.devices,
+    required this.recording,
   });
+
+  /// Live tracks with a Rhythmic Bridge Link device (−1 = Master).
+  final List<int> devices;
+  final LiveRecording? recording;
+
+  bool hasDeviceOn(int track) => devices.contains(track);
   final bool connected;
   final String liveVersion;
   final double tempo;
@@ -112,8 +120,44 @@ class LiveSet {
       tracks: [for (final t in (j['tracks'] as List? ?? const [])) LiveTrack.fromJson((t as Map).cast<String, dynamic>())],
       listenPort: _i(j['listen_port']),
       problem: j['last_problem']?.toString(),
+      devices: [for (final d in (j['devices'] as List? ?? const [])) _i((d as Map)['track'], -2)],
+      recording: j['recording'] is Map ? LiveRecording.fromJson((j['recording'] as Map).cast<String, dynamic>()) : null,
     );
   }
+}
+
+/// A recording made by the device on a Live track.
+class LiveRecording {
+  const LiveRecording({required this.track, required this.seconds, required this.state, required this.elapsed});
+  final int track;
+  final double seconds;
+
+  /// 'requested', 'recording', 'done' or 'unanswered'.
+  final String state;
+  final double elapsed;
+
+  factory LiveRecording.fromJson(Map<String, dynamic> j) => LiveRecording(
+    track: _i(j['track'], -2),
+    seconds: _d(j['seconds'], 16),
+    state: j['state']?.toString() ?? '',
+    elapsed: _d(j['elapsed']),
+  );
+}
+
+/// Track A being sampled, by either route.
+class SampleProgress {
+  const SampleProgress({required this.captured, required this.needed, required this.label, required this.direct, required this.waiting});
+  final double captured;
+  final double needed;
+  final String label;
+
+  /// Straight from the Live track (its device records it), not an audio input.
+  final bool direct;
+
+  /// Asked for, not yet started.
+  final bool waiting;
+
+  double get fraction => needed > 0 ? (captured / needed).clamp(0.0, 1.0) : 0;
 }
 
 /// The open audio input.

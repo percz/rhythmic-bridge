@@ -2,6 +2,9 @@ import Cocoa
 import FlutterMacOS
 
 class MainFlutterWindow: NSWindow {
+  /// Menu commands go to Dart on this channel (`app/lib/setup_menu.dart`).
+  private var menuChannel: FlutterMethodChannel?
+
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
     self.contentViewController = flutterViewController
@@ -16,6 +19,35 @@ class MainFlutterWindow: NSWindow {
 
     RegisterGeneratedPlugins(registry: flutterViewController)
 
+    menuChannel = FlutterMethodChannel(
+      name: "rhythmic_bridge/menu", binaryMessenger: flutterViewController.engine.binaryMessenger)
+    // The main menu is installed once the nib has finished loading.
+    DispatchQueue.main.async { [weak self] in self?.addSetupMenu() }
+
     super.awakeFromNib()
+  }
+
+  /// "Setup" between View and Window.
+  private func addSetupMenu() {
+    guard let main = NSApp.mainMenu, main.item(withTitle: "Setup") == nil else { return }
+    let menu = NSMenu(title: "Setup")
+    for (title, command) in [
+      ("Audio Input for Sampling…", "audioInput"),
+      ("Install Ableton Live Device…", "installLiveDevice"),
+    ] {
+      let item = NSMenuItem(title: title, action: #selector(menuCommand(_:)), keyEquivalent: "")
+      item.target = self
+      item.representedObject = command
+      menu.addItem(item)
+    }
+    let top = NSMenuItem(title: "Setup", action: nil, keyEquivalent: "")
+    top.submenu = menu
+    let window = main.indexOfItem(withTitle: "Window")
+    main.insertItem(top, at: window >= 0 ? window : main.numberOfItems)
+  }
+
+  @objc private func menuCommand(_ sender: NSMenuItem) {
+    guard let command = sender.representedObject as? String else { return }
+    menuChannel?.invokeMethod(command, arguments: nil)
   }
 }

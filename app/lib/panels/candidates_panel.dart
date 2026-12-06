@@ -3,49 +3,21 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../engine/engine.dart';
-import '../model/models.dart';
 import '../theme.dart';
 import '../widgets/midi_leds.dart';
 import '../widgets/panel_frame.dart';
 
-const _categoryLabels = {
-  'closest_frequency': 'Closest secondary frequency',
-  'phase_compatible': 'Strongest phase-compatible',
-  'polyrhythmic': 'Polyrhythmic relationship',
-  'phrase_duration': 'Common phrase duration',
-  'minimal_percussive': 'Minimal percussive bridge',
-  'manual': 'Manual',
-  'grid_variation': 'Independent grid',
-  'rotation_variation': 'Rotation',
-  'shorter_relationship': 'Shorter relationship',
-};
-
-const _featureColors = {
-  'rhythmic': RbColors.primary,
-  'phase': RbColors.trackA,
-  'accent': RbColors.secondary,
-  'energy': RbColors.trackB,
-  'harmonic': Color(0xFF94A3B8),
-};
-
-/// Bridge out: MIDI out and the eight LEDs (first tab), the candidate list
-/// with "why this bridge" notes, and the export section.
+/// Bridge out: MIDI out and the eight LEDs (first tab), and the export
+/// section with the "why this bridge" notes (second tab).
 class CandidatesPanel extends StatelessWidget {
   const CandidatesPanel({super.key});
 
   @override
   Widget build(BuildContext context) {
     final e = context.watch<EngineController>();
-    final analysed = e.analysisA != null && e.analysisB != null;
     return PanelFrame(
       title: 'Bridge out',
       actions: [
-        TextButton.icon(
-          onPressed: analysed && e.busy == null ? e.generateCandidates : null,
-          icon: const Icon(Icons.auto_awesome, size: 14),
-          label: const Text('Generate', style: TextStyle(fontSize: 11)),
-          style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
-        ),
         TextButton.icon(
           onPressed: e.plan == null
               ? null
@@ -59,7 +31,7 @@ class CandidatesPanel extends StatelessWidget {
         ),
       ],
       child: DefaultTabController(
-        length: 3,
+        length: 2,
         child: Column(
           children: [
             const TabBar(
@@ -68,7 +40,10 @@ class CandidatesPanel extends StatelessWidget {
               labelStyle: TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
               unselectedLabelStyle: TextStyle(fontSize: 11),
               labelPadding: EdgeInsets.symmetric(horizontal: 10),
-              tabs: [Tab(height: 26, text: 'MIDI out & LEDs'), Tab(height: 26, text: 'Candidates'), Tab(height: 26, text: 'Export')],
+              tabs: [
+                Tab(height: 26, text: 'MIDI out & LEDs'),
+                Tab(height: 26, text: 'Export'),
+              ],
             ),
             const SizedBox(height: 6),
             Expanded(
@@ -77,81 +52,14 @@ class CandidatesPanel extends StatelessWidget {
                   const MidiLedsSection(),
                   ListView(
                     children: [
-                      if (!analysed)
-                        const Padding(
-                          padding: EdgeInsets.all(8),
-                          child: Text('Analyse both tracks to generate candidates', style: TextStyle(color: RbColors.textFaint, fontSize: 11)),
-                        )
-                      else if (e.candidates.isEmpty)
-                        const Padding(
-                          padding: EdgeInsets.all(8),
-                          child: Text('Press Generate to propose candidate bridges', style: TextStyle(color: RbColors.textFaint, fontSize: 11)),
-                        )
-                      else
-                        for (final c in e.candidates) _CandidateCard(c: c, selected: c.id == e.selectedCandidateId),
+                      const ExportSection(),
                       if (e.plan != null) _WhyBox(notes: e.plan!.notes),
                     ],
                   ),
-                  ListView(children: const [ExportSection()]),
                 ],
               ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _CandidateCard extends StatelessWidget {
-  const _CandidateCard({required this.c, required this.selected});
-  final Candidate c;
-  final bool selected;
-
-  @override
-  Widget build(BuildContext context) {
-    final weights = (c.breakdown['weights'] as List? ?? const []).map((w) => (w[0].toString(), (w[1] as num).toDouble())).toList();
-    return Card(
-      margin: const EdgeInsets.only(bottom: 6),
-      color: selected ? RbColors.primary.withValues(alpha: 0.12) : RbColors.panelRaised,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(4),
-        side: BorderSide(color: selected ? RbColors.primary : RbColors.border),
-      ),
-      child: InkWell(
-        onTap: () => context.read<EngineController>().selectCandidate(c.id),
-        child: Padding(
-          padding: const EdgeInsets.all(8),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(c.title, style: Theme.of(context).textTheme.titleSmall),
-              Text(_categoryLabels[c.category] ?? c.category, style: Theme.of(context).textTheme.labelSmall),
-              const SizedBox(height: 4),
-              Tooltip(
-                message:
-                    'Heuristic score ${c.score.toStringAsFixed(2)} used to order candidates. It is not a measure of musical quality.\n'
-                    '${weights.map((w) => '${w.$1}: weight ${w.$2.toStringAsFixed(2)}, value ${((c.breakdown[w.$1] as num?) ?? 0).toStringAsFixed(2)}').join('\n')}',
-                child: Row(
-                  children: [
-                    for (final w in weights)
-                      Expanded(
-                        flex: (w.$2 * 100).round().clamp(1, 100),
-                        child: Container(
-                          height: 4,
-                          margin: const EdgeInsets.only(right: 1),
-                          color: (_featureColors[w.$1] ?? RbColors.textDim).withValues(
-                            alpha: 0.25 + 0.75 * (((c.breakdown[w.$1] as num?) ?? 0).toDouble().clamp(0, 1)),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(c.explanation, style: Theme.of(context).textTheme.bodySmall),
-            ],
-          ),
         ),
       ),
     );
@@ -178,12 +86,6 @@ class _WhyBox extends StatelessWidget {
     );
   }
 }
-
-const _modeExplanations = {
-  'fixed_host_tempo': 'MIDI encoded against one host BPM. Correct while the Live Set stays at that tempo.',
-  'tempo_map': 'MIDI converted through a tempo ramp from BPM A to BPM B over the morph. Correct only if Live automates the same ramp.',
-  'absolute_audio': 'No MIDI. Use the WAV stems with Warp off: their timing ignores the Live Set tempo.',
-};
 
 /// Export options and buttons.
 class ExportSection extends StatefulWidget {
@@ -335,7 +237,6 @@ class _ExportSectionState extends State<ExportSection> {
             ),
           ],
         ),
-        Text(_modeExplanations[_mode]!, style: small),
         Wrap(
           children: [
             check('Strudel + Klang', _live, (v) => _live = v),

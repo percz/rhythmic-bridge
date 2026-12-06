@@ -580,7 +580,7 @@ fn wild_inputs_never_panic() {
                     window,
                     pulse_times_a: vec![f64::NAN, -1e300, 1e300, 8.1],
                     pulse_times_b: vec![f64::INFINITY, 20.0, 20.0001],
-                    context: PatternContext { extracted_a: Some(extracted.clone()), extracted_b: Some(Pattern::default()), custom: None, bar_beats: f64::NAN },
+                    context: PatternContext { extracted_a: Some(extracted.clone()), extracted_b: Some(Pattern::default()), custom: None, bar_beats: f64::NAN, smooth_ends: None },
                     end_phase_correction: true,
                     seed: u64::MAX,
                 };

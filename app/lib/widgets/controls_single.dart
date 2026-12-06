@@ -5,6 +5,7 @@ import '../model/models.dart';
 
 import '../theme.dart';
 import '../util/format.dart';
+import 'controls_bars.dart';
 import 'controls_fields.dart';
 import 'snap_slider.dart';
 
@@ -96,11 +97,6 @@ class _SingleBridgeControlsState extends State<SingleBridgeControls> {
         ),
         const SectionTitle('Bridge rhythm'),
         if (sb != null) ...[
-          Text(
-            'Relationship ${sb.relationshipPulses}/${sb.baseSteps}: one cycle every ${sb.cycleSeconds.toStringAsFixed(3)} s. '
-            'The bridge plays ${sb.pulses} notes per cycle, ${sb.bridgeHz.toStringAsFixed(3)} Hz on average.',
-            style: small,
-          ),
           const SizedBox(height: 4),
           Wrap(
             spacing: 4,
@@ -171,13 +167,6 @@ class _SingleBridgeControlsState extends State<SingleBridgeControls> {
             onChanged: (x) => _setS({'density_bpm': x.roundToDouble()}),
           ),
         if (sb != null)
-          Text(
-            'Bridge: ${(sb.bridgeHz * 60).round()} notes per minute '
-            '(${(sb.bridgeHz * sb.cycleSeconds).round()} per cycle). '
-            'Track A: ${bpmA.toStringAsFixed(0)} BPM, ${(bpmA / 60 * sb.cycleSeconds).toStringAsFixed(1)} beats per cycle. '
-            'Track B: ${bpmB.toStringAsFixed(0)} BPM, ${(bpmB / 60 * sb.cycleSeconds).toStringAsFixed(1)} beats per cycle.',
-            style: small,
-          ),
         SnapSliderField(
           label: 'Rotation',
           // Rotations repeat every N steps: show the one in 0..N−1.
@@ -189,7 +178,6 @@ class _SingleBridgeControlsState extends State<SingleBridgeControls> {
           onChanged: (x) => _setS({'rotation': x}),
         ),
         if (sb != null && sb.rotationStops.isNotEmpty)
-          Text('Marks: grey = a note on the cycle start, blue = best fit to Track A, purple = best fit to Track B.', style: small),
         SliderField(
           label: 'Phase',
           value: _d(s, 'phase_seconds', 0),
@@ -239,16 +227,6 @@ class _SingleBridgeControlsState extends State<SingleBridgeControls> {
             onChanged: (m) => _setS({'fill_mode': m}),
           ),
           if (sb != null)
-            Text(
-              sb.fillPulses == 0
-                  ? 'The fill has no steps to play.'
-                  : (s['fill_mode'] ?? 'complement') == 'complement'
-                  ? '${sb.fillPulses} fill notes per cycle. Bridge and fill together play every step: '
-                        'one even pulse of ${(sb.stepSeconds * 1000).toStringAsFixed(1)} ms '
-                        '(${(60 / sb.stepSeconds).round()} per minute).'
-                  : '${sb.fillPulses} fill notes per cycle, ${(sb.fillPulses / sb.cycleSeconds * 60).round()} per minute.',
-              style: small,
-            ),
           DropField<String>(
             label: 'Fill sound',
             value: (fillIns['kind'] ?? 'hi_hat').toString(),
@@ -292,7 +270,6 @@ class _SingleBridgeControlsState extends State<SingleBridgeControls> {
             unit: ' %',
             onChanged: (x) => _setS({'fill_under_tracks': x / 100}),
           ),
-          Text('Full level where neither track plays (the gap); this level while a track is at full volume.', style: small),
           _time(
             'Fill start',
             fillStart,
@@ -326,6 +303,7 @@ class _SingleBridgeControlsState extends State<SingleBridgeControls> {
               : 'Off: the notes stay on the bridge\'s own Euclidean grid.',
           style: small,
         ),
+        BarAlignControls(e: e),
         DropField<String>(
           label: 'Bridge sound',
           value: (ins['kind'] ?? 'square').toString(),

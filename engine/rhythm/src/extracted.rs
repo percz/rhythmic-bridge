@@ -35,7 +35,7 @@ pub fn extracted_pattern(onsets: &[f64], period_start: f64, period_len: f64, ste
         .iter()
         .map(|&c| {
             let w = c as f32 / max as f32;
-            Step { active: w >= 0.4, accent: w >= 0.85, velocity: if w >= 0.4 { w } else { 1.0 } }
+            Step { active: w >= 0.4, accent: w >= 0.85, velocity: if w >= 0.4 { w } else { 1.0 }, level: 1.0 }
         })
         .collect();
     Pattern { steps, kind }

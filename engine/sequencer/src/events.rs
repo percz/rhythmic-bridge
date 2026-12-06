@@ -109,8 +109,8 @@ fn fade_gain(t: f64, window: (f64, f64), fade_in: f64, fade_out: f64) -> f64 {
 ///   of every cycle, so changing the window does not change the others' timing.
 /// * Velocity: `velocity_min + (velocity − velocity_min) · step.velocity`,
 ///   raised towards 127 by `accent_strength` on accents, multiplied by the
-///   linear fade-in/fade-out gain at the step's (swung) time, clamped to
-///   1..=127.
+///   linear fade-in/fade-out gain at the step's (swung) time and by
+///   `step.level`, clamped to 1..=127.
 pub(crate) fn emit_events(voice: VoiceId, cfg: &VoiceConfig, cycles: &[GridCycle], window: (f64, f64), seed: u64) -> VoiceEvents {
     let (w0, w1) = window;
     let mut out = VoiceEvents::new(voice);
@@ -167,6 +167,7 @@ pub(crate) fn emit_events(voice: VoiceId, cfg: &VoiceConfig, cycles: &[GridCycle
                     v += accent_strength * (127.0 - v);
                 }
                 v *= fade_gain(swung, window, cfg.fade_in, cfg.fade_out);
+                v *= if step.level.is_finite() { step.level.clamp(0.0, 1.0) as f64 } else { 1.0 };
                 let duration = match cfg.note_length {
                     NoteLength::Fraction { value } => (if value.is_finite() { value.clamp(0.01, 8.0) } else { 0.5 }) * spacing,
                     NoteLength::Seconds { value } => {

@@ -3,7 +3,7 @@
 use crate::events::emit_events;
 use crate::grid::{Grid, GridCycle};
 use rb_core::{CycleInfo, MorphState, Pattern, PatternKind, Ratio, RbError, RbResult, RhythmSpec, VoiceConfig, VoiceEvents, VoiceId};
-use rb_rhythm::{apply_accents, counter_pulses, euclidean, resolve_pattern, rotate, PatternContext};
+use rb_rhythm::{apply_accents, counter_pulses, euclidean, resolve_pattern, rotate, smooth_pattern, PatternContext};
 
 /// Definition of a locked counter voice.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -48,6 +48,22 @@ fn counter_pattern(info: &CycleInfo, req: &CounterScheduleRequest, bar_beats: f6
         RhythmSpec::AutoEuclidean => {
             let rot = (req.rotation as i64 + cfg.rotation as i64).rem_euclid(n1 as i64) as i32;
             let mut p = euclidean(k2, n1, rot)?;
+            // Smooth changes: between the counter patterns of the two ends
+            // of the morph, one note at a time (`context.smooth_ends` holds
+            // the primary's pulses and steps there).
+            if let Some(ends) = req.context.smooth_ends {
+                let end = |(k1, n): (u32, u32)| (n == n1).then(|| counter_pulses(k1, req.ratio).clamp(1, n1));
+                if let (Some(ka), Some(kb)) = (end(ends[0]), end(ends[1])) {
+                    if ka != kb {
+                        if let Some(s) = smooth_pattern(&euclidean(ka, n1, rot)?, &euclidean(kb, n1, rot)?, k2, info.progress) {
+                            // It keeps the Euclidean name where it is that pattern.
+                            if !s.steps.iter().map(|x| x.active).eq(p.steps.iter().map(|x| x.active)) {
+                                p = s;
+                            }
+                        }
+                    }
+                }
+            }
             apply_accents(&mut p, cfg.accent_mode, n1 as f64 / bar_beats);
             Ok(p)
         }
@@ -96,6 +112,9 @@ pub fn counter_from_grid(grid: &Grid, req: &CounterScheduleRequest) -> RbResult<
     for gc in &grid.cycles {
         let pattern = counter_pattern(&gc.info, req, bar_beats)?;
         cycles.push(counter_cycle(&gc.info, pattern, |x| gc.time_at(x), req));
+    }
+    if req.context.smooth_ends.is_some() {
+        crate::grid::soften_changes(&mut cycles);
     }
     Ok(emit_events(VoiceId::Secondary, &req.config, &cycles, req.window, req.seed))
 }

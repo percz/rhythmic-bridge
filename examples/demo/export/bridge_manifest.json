@@ -1,0 +1,534 @@
+{
+  "generator": "Rhythmic Bridge",
+  "engine_version": "0.1.0",
+  "config_name": "120 → 170 BPM bridge",
+  "bpm_a": 120.0,
+  "bpm_b": 170.0,
+  "freq_a": 6.0,
+  "freq_b": 2.8333333333333335,
+  "origin": "audition_start",
+  "origin_timeline_seconds": 0.0,
+  "track_a_length_seconds": 64.0,
+  "place_at_track_a_seconds": 16.0,
+  "transition_start_seconds": 16.0,
+  "transition_duration": 68.0,
+  "track_b_launch_offset_seconds": 56.0,
+  "track_b_start_time": 0.0,
+  "morph_start_seconds": 16.0,
+  "morph_end_seconds": 84.0,
+  "total_duration_seconds": 100.0,
+  "voices": [
+    {
+      "voice": "source_a",
+      "label": "Outgoing reference",
+      "instrument": "Square synth",
+      "pitched": true,
+      "midi_note": 60,
+      "midi_channel": 0,
+      "gain_db": -12.0,
+      "entrance": 0.0,
+      "exit": 24.0,
+      "event_count": 135,
+      "first_event": 0.0,
+      "last_event_end": 23.916666666666664,
+      "cycles": []
+    },
+    {
+      "voice": "primary",
+      "label": "Euclidean bridge",
+      "instrument": "Square synth",
+      "pitched": true,
+      "midi_note": 48,
+      "midi_channel": 0,
+      "gain_db": -6.0,
+      "entrance": 16.0,
+      "exit": 84.0,
+      "event_count": 193,
+      "first_event": 16.19512195121957,
+      "last_event_end": 84.02439024385878,
+      "cycles": [
+        {
+          "index": 0,
+          "start": 14.0,
+          "duration": 5.999999999999957,
+          "pattern": "E(17,41)",
+          "ascii": "x..x.x.x..x.x..x.x.x..x.x..x.x.x..x.x..x.",
+          "pulses": 17,
+          "steps": 41,
+          "rotation": 0,
+          "frequency_hz": 2.8333333333333335,
+          "virtual_bpm": 120.0,
+          "progress": 0.0
+        },
+        {
+          "index": 1,
+          "start": 19.999999999999957,
+          "duration": 5.999999999996426,
+          "pattern": "E(17,41)",
+          "ascii": "x..x.x.x..x.x..x.x.x..x.x..x.x.x..x.x..x.",
+          "pulses": 17,
+          "steps": 41,
+          "rotation": 0,
+          "frequency_hz": 2.8333333333333335,
+          "virtual_bpm": 120.0,
+          "progress": 0.0857142857142851
+        },
+        {
+          "index": 2,
+          "start": 25.999999999996383,
+          "duration": 5.999999999996433,
+          "pattern": "E(17,41)",
+          "ascii": "x..x.x.x..x.x..x.x.x..x.x..x.x.x..x.x..x.",
+          "pulses": 17,
+          "steps": 41,
+          "rotation": 0,
+          "frequency_hz": 2.8333333333333335,
+          "virtual_bpm": 120.0,
+          "progress": 0.17142857142851975
+        },
+        {
+          "index": 3,
+          "start": 31.999999999992816,
+          "duration": 5.9999999999999645,
+          "pattern": "E(17,41)",
+          "ascii": "x..x.x.x..x.x..x.x.x..x.x..x.x.x..x.x..x.",
+          "pulses": 17,
+          "steps": 41,
+          "rotation": 0,
+          "frequency_hz": 2.8333333333333335,
+          "virtual_bpm": 120.0,
+          "progress": 0.25714285714275453
+        },
+        {
+          "index": 4,
+          "start": 37.99999999999278,
+          "duration": 6.000000000011475,
+          "pattern": "E(17,41)",
+          "ascii": "x..x.x.x..x.x..x.x.x..x.x..x.x.x..x.x..x.",
+          "pulses": 17,
+          "steps": 41,
+          "rotation": 0,
+          "frequency_hz": 2.8333333333333335,
+          "virtual_bpm": 120.0,
+          "progress": 0.3428571428570397
+        },
+        {
+          "index": 5,
+          "start": 44.000000000004256,
+          "duration": 6.000000000011475,
+          "pattern": "E(17,41)",
+          "ascii": "x..x.x.x..x.x..x.x.x..x.x..x.x.x..x.x..x.",
+          "pulses": 17,
+          "steps": 41,
+          "rotation": 0,
+          "frequency_hz": 2.8333333333333335,
+          "virtual_bpm": 120.0,
+          "progress": 0.4285714285714894
+        },
+        {
+          "index": 6,
+          "start": 50.00000000001573,
+          "duration": 6.000000000011482,
+          "pattern": "E(17,41)",
+          "ascii": "x..x.x.x..x.x..x.x.x..x.x..x.x.x..x.x..x.",
+          "pulses": 17,
+          "steps": 41,
+          "rotation": 0,
+          "frequency_hz": 2.8333333333333335,
+          "virtual_bpm": 120.0,
+          "progress": 0.514285714285939
+        },
+        {
+          "index": 7,
+          "start": 56.000000000027214,
+          "duration": 5.999999999997314,
+          "pattern": "E(17,41)",
+          "ascii": "x..x.x.x..x.x..x.x.x..x.x..x.x.x..x.x..x.",
+          "pulses": 17,
+          "steps": 41,
+          "rotation": 0,
+          "frequency_hz": 2.8333333333333335,
+          "virtual_bpm": 120.0,
+          "progress": 0.6000000000003888
+        },
+        {
+          "index": 8,
+          "start": 62.00000000002453,
+          "duration": 5.999999999981384,
+          "pattern": "E(17,41)",
+          "ascii": "x..x.x.x..x.x..x.x.x..x.x..x.x.x..x.x..x.",
+          "pulses": 17,
+          "steps": 41,
+          "rotation": 0,
+          "frequency_hz": 2.8333333333333335,
+          "virtual_bpm": 120.0,
+          "progress": 0.6857142857146361
+        },
+        {
+          "index": 9,
+          "start": 68.00000000000591,
+          "duration": 5.999999999981384,
+          "pattern": "E(17,41)",
+          "ascii": "x..x.x.x..x.x..x.x.x..x.x..x.x.x..x.x..x.",
+          "pulses": 17,
+          "steps": 41,
+          "rotation": 0,
+          "frequency_hz": 2.8333333333333335,
+          "virtual_bpm": 120.0,
+          "progress": 0.7714285714286558
+        },
+        {
+          "index": 10,
+          "start": 73.9999999999873,
+          "duration": 5.99999999998137,
+          "pattern": "E(17,41)",
+          "ascii": "x..x.x.x..x.x..x.x.x..x.x..x.x.x..x.x..x.",
+          "pulses": 17,
+          "steps": 41,
+          "rotation": 0,
+          "frequency_hz": 2.8333333333333335,
+          "virtual_bpm": 120.0,
+          "progress": 0.8571428571426757
+        },
+        {
+          "index": 11,
+          "start": 79.99999999996867,
+          "duration": 5.999999999987594,
+          "pattern": "E(17,41)",
+          "ascii": "x..x.x.x..x.x..x.x.x..x.x..x.x.x..x.x..x.",
+          "pulses": 17,
+          "steps": 41,
+          "rotation": 0,
+          "frequency_hz": 2.8333333333333335,
+          "virtual_bpm": 120.0,
+          "progress": 0.9428571428566952
+        }
+      ]
+    },
+    {
+      "voice": "secondary",
+      "label": "Hi-hat fill",
+      "instrument": "Hi-hat",
+      "pitched": false,
+      "midi_note": 42,
+      "midi_channel": 1,
+      "gain_db": -10.0,
+      "entrance": 16.0,
+      "exit": 84.0,
+      "event_count": 272,
+      "first_event": 16.048780487804994,
+      "last_event_end": 83.87804878051821,
+      "cycles": [
+        {
+          "index": 0,
+          "start": 14.0,
+          "duration": 5.9999999999996625,
+          "pattern": "custom 24/41",
+          "ascii": ".xx.x.x.xx.x.xx.x.x.xx.x.xx.x.x.xx.x.xx.x",
+          "pulses": 24,
+          "steps": 41,
+          "rotation": 0,
+          "frequency_hz": 4.0,
+          "virtual_bpm": 120.0,
+          "progress": 0.0
+        },
+        {
+          "index": 1,
+          "start": 19.999999999999662,
+          "duration": 6.000000000001549,
+          "pattern": "custom 24/41",
+          "ascii": ".xx.x.x.xx.x.xx.x.x.xx.x.xx.x.x.xx.x.xx.x",
+          "pulses": 24,
+          "steps": 41,
+          "rotation": 0,
+          "frequency_hz": 4.0,
+          "virtual_bpm": 120.0,
+          "progress": 0.0857142857142809
+        },
+        {
+          "index": 2,
+          "start": 26.00000000000121,
+          "duration": 5.999999999999776,
+          "pattern": "custom 24/41",
+          "ascii": ".xx.x.x.xx.x.xx.x.x.xx.x.xx.x.x.xx.x.xx.x",
+          "pulses": 24,
+          "steps": 41,
+          "rotation": 0,
+          "frequency_hz": 4.0,
+          "virtual_bpm": 120.0,
+          "progress": 0.17142857142858872
+        },
+        {
+          "index": 3,
+          "start": 32.00000000000099,
+          "duration": 5.99999999999266,
+          "pattern": "custom 24/41",
+          "ascii": ".xx.x.x.xx.x.xx.x.x.xx.x.xx.x.x.xx.x.xx.x",
+          "pulses": 24,
+          "steps": 41,
+          "rotation": 0,
+          "frequency_hz": 4.0,
+          "virtual_bpm": 120.0,
+          "progress": 0.2571428571428713
+        },
+        {
+          "index": 4,
+          "start": 37.99999999999365,
+          "duration": 5.999999999992667,
+          "pattern": "custom 24/41",
+          "ascii": ".xx.x.x.xx.x.xx.x.x.xx.x.xx.x.x.xx.x.xx.x",
+          "pulses": 24,
+          "steps": 41,
+          "rotation": 0,
+          "frequency_hz": 4.0,
+          "virtual_bpm": 120.0,
+          "progress": 0.3428571428570521
+        },
+        {
+          "index": 5,
+          "start": 43.999999999986315,
+          "duration": 6.000000000006885,
+          "pattern": "custom 24/41",
+          "ascii": ".xx.x.x.xx.x.xx.x.x.xx.x.xx.x.x.xx.x.xx.x",
+          "pulses": 24,
+          "steps": 41,
+          "rotation": 0,
+          "frequency_hz": 4.0,
+          "virtual_bpm": 120.0,
+          "progress": 0.4285714285712331
+        },
+        {
+          "index": 6,
+          "start": 49.9999999999932,
+          "duration": 6.0000000000139835,
+          "pattern": "custom 24/41",
+          "ascii": ".xx.x.x.xx.x.xx.x.x.xx.x.xx.x.x.xx.x.xx.x",
+          "pulses": 24,
+          "steps": 41,
+          "rotation": 0,
+          "frequency_hz": 4.0,
+          "virtual_bpm": 120.0,
+          "progress": 0.5142857142856171
+        },
+        {
+          "index": 7,
+          "start": 56.000000000007184,
+          "duration": 6.0000000000139835,
+          "pattern": "custom 24/41",
+          "ascii": ".xx.x.x.xx.x.xx.x.x.xx.x.xx.x.x.xx.x.xx.x",
+          "pulses": 24,
+          "steps": 41,
+          "rotation": 0,
+          "frequency_hz": 4.0,
+          "virtual_bpm": 120.0,
+          "progress": 0.6000000000001027
+        },
+        {
+          "index": 8,
+          "start": 62.00000000002117,
+          "duration": 6.000000000013991,
+          "pattern": "custom 24/41",
+          "ascii": ".xx.x.x.xx.x.xx.x.x.xx.x.xx.x.x.xx.x.xx.x",
+          "pulses": 24,
+          "steps": 41,
+          "rotation": 0,
+          "frequency_hz": 4.0,
+          "virtual_bpm": 120.0,
+          "progress": 0.6857142857145881
+        },
+        {
+          "index": 9,
+          "start": 68.00000000003516,
+          "duration": 6.0000000000139835,
+          "pattern": "custom 24/41",
+          "ascii": ".xx.x.x.xx.x.xx.x.x.xx.x.xx.x.x.xx.x.xx.x",
+          "pulses": 24,
+          "steps": 41,
+          "rotation": 0,
+          "frequency_hz": 4.0,
+          "virtual_bpm": 120.0,
+          "progress": 0.7714285714290737
+        },
+        {
+          "index": 10,
+          "start": 74.00000000004914,
+          "duration": 5.999999999999773,
+          "pattern": "custom 24/41",
+          "ascii": ".xx.x.x.xx.x.xx.x.x.xx.x.xx.x.x.xx.x.xx.x",
+          "pulses": 24,
+          "steps": 41,
+          "rotation": 0,
+          "frequency_hz": 4.0,
+          "virtual_bpm": 120.0,
+          "progress": 0.8571428571435592
+        },
+        {
+          "index": 11,
+          "start": 80.00000000004891,
+          "duration": 5.999999999980901,
+          "pattern": "custom 24/41",
+          "ascii": ".xx.x.x.xx.x.xx.x.x.xx.x.xx.x.x.xx.x.xx.x",
+          "pulses": 24,
+          "steps": 41,
+          "rotation": 0,
+          "frequency_hz": 4.0,
+          "virtual_bpm": 120.0,
+          "progress": 0.9428571428578416
+        }
+      ]
+    },
+    {
+      "voice": "source_b",
+      "label": "Incoming reference",
+      "instrument": "Square synth",
+      "pitched": true,
+      "midi_note": 48,
+      "midi_channel": 0,
+      "gain_db": -12.0,
+      "entrance": 28.0,
+      "exit": 100.0,
+      "event_count": 45,
+      "first_event": 84.23529411764706,
+      "last_event_end": 99.94117647058822,
+      "cycles": []
+    }
+  ],
+  "secondary_actual_ratio": null,
+  "midi_timing_mode": "fixed_host_tempo",
+  "midi_host_bpm": 120.0,
+  "midi_tempo_points": null,
+  "midi_ppqn": 960,
+  "midi_timing_explanation": "The bridge is generated in absolute seconds while MIDI files store beats, so a MIDI timing mode decides how seconds become beats. fixed_host_tempo: every note is placed at beat = seconds x BPM / 60 against one host tempo (Track A's BPM unless overridden) and the file carries a single tempo event; import it into a project running at that tempo, with no tempo changes and the clip unwarped, and the bridge plays exactly as rendered. tempo_map: the file carries tempo events describing the intended host tempo over time (by default a linear ramp from BPM A to BPM B across the morph window, constant elsewhere) and the notes are placed by integrating that tempo; a host that follows the embedded tempo map, or whose tempo track is the same ramp, plays them at the rendered seconds. absolute_audio: no MIDI is written because no beat grid applies; the rendered stems carry the timing, so place them at the stated position with warping or stretching off. This export used fixed_host_tempo at 120.000 BPM (Track A's tempo).",
+  "sample_rate": 48000,
+  "bits": 24,
+  "files": [
+    {
+      "path": "Bridge_01_Primary.wav",
+      "kind": "stem",
+      "voice": "primary"
+    },
+    {
+      "path": "Bridge_02_Fill.wav",
+      "kind": "stem",
+      "voice": "secondary"
+    },
+    {
+      "path": "Reference_Outgoing.wav",
+      "kind": "stem",
+      "voice": "source_a"
+    },
+    {
+      "path": "Reference_Incoming.wav",
+      "kind": "stem",
+      "voice": "source_b"
+    },
+    {
+      "path": "Generated_Layer.wav",
+      "kind": "combined",
+      "voice": null
+    },
+    {
+      "path": "Reference_Outgoing.mid",
+      "kind": "midi",
+      "voice": "source_a"
+    },
+    {
+      "path": "Reference_Incoming.mid",
+      "kind": "midi",
+      "voice": "source_b"
+    },
+    {
+      "path": "Bridge_01_Primary.mid",
+      "kind": "midi",
+      "voice": "primary"
+    },
+    {
+      "path": "Bridge_02_Fill.mid",
+      "kind": "midi",
+      "voice": "secondary"
+    },
+    {
+      "path": "Bridge_Combined.mid",
+      "kind": "combined",
+      "voice": null
+    },
+    {
+      "path": "Audition_Mix.wav",
+      "kind": "audition_mix",
+      "voice": null
+    },
+    {
+      "path": "plan.json",
+      "kind": "json",
+      "voice": null
+    },
+    {
+      "path": "strudel/bridge.strudel.js",
+      "kind": "strudel",
+      "voice": null
+    },
+    {
+      "path": "strudel/bridge_samples.strudel.js",
+      "kind": "strudel",
+      "voice": null
+    },
+    {
+      "path": "strudel/samples/primary.wav",
+      "kind": "sample",
+      "voice": "primary"
+    },
+    {
+      "path": "strudel/samples/counter.wav",
+      "kind": "sample",
+      "voice": "secondary"
+    },
+    {
+      "path": "strudel/README.md",
+      "kind": "strudel",
+      "voice": null
+    },
+    {
+      "path": "klang/Bridge_Sequence.k",
+      "kind": "klang",
+      "voice": null
+    },
+    {
+      "path": "klang/README.md",
+      "kind": "klang",
+      "voice": null
+    },
+    {
+      "path": "bridge_manifest.json",
+      "kind": "json",
+      "voice": null
+    }
+  ],
+  "notes": [
+    "File time 0 is the audition start. Place every stem and MIDI file so that it starts at 16.000 s of Track A (Track A keeps playing underneath at its own tempo; nothing is stretched), and start Track B at 56.000 s after that, playing from 0.000 s into Track B. All stems share the origin and the same length, so align them to the same position.",
+    "Stems contain only the generated bridge voices (never the source tracks); the audition mix, when present, is for reference only.",
+    "Track A's reference is 6.000 Hz (3 per beat at 120.0 BPM); Track B's is 5.667 Hz (2 per beat at 170.0 BPM) ÷ 2 = 2.833 Hz. FB / FA ≈ 17/36, so one cycle lasts 6.000 s. The bridge plays E(17,41): 146.3 ms steps on its own grid (Track A's grid is 166.7 ms), averaging 2.833 Hz, 170 notes per minute. The average rate matches Track B's reference; individual notes do not all coincide with it.",
+    "Dynamic gating skipped 9 reference notes (shown dimmed).",
+    "Fill: hi-hat plays 24 notes per cycle on the bridge's own grid; bridge and fill together play every step, one even pulse of 146.3 ms. It is at 40 % level under the tracks and full level in the gap.",
+    "Nudge: Track A -28.5 ms at 16.195 s (Track A's pulse is 28.5 ms early; MicroNudge Track A by that much or leave it)",
+    "Nudge: Track B +28235.3 ms at 56.000 s (Track B's pulse is 28235.3 ms late; delay the bridge by that much or leave it)"
+  ],
+  "klang": {
+    "file": "klang/Bridge_Sequence.k",
+    "recommended_echo_ms": 352.94117647058823,
+    "nudges": [
+      {
+        "track": "a",
+        "offset_ms": -28.5,
+        "at_timeline_seconds": 16.195,
+        "text": "Track A's pulse is 28.5 ms early; MicroNudge Track A by that much or leave it"
+      },
+      {
+        "track": "b",
+        "offset_ms": 28235.3,
+        "at_timeline_seconds": 56.0,
+        "text": "Track B's pulse is 28235.3 ms late; delay the bridge by that much or leave it"
+      }
+    ]
+  },
+  "warnings": []
+}

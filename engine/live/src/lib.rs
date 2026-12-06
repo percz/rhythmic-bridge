@@ -10,4 +10,4 @@ pub mod device;
 pub mod link;
 pub mod osc;
 
-pub use link::{LiveClip, LiveLink, LiveSong, LiveState, LiveTrack, LISTEN_PORT, SEND_PORT, TIMEOUT};
+pub use link::{LiveClip, LiveDevice, LiveLink, LiveRecording, LiveSong, LiveState, LiveTrack, LISTEN_PORT, SEND_PORT, TIMEOUT};

@@ -152,6 +152,38 @@ notes say how many notes landed on each track. MIDI and stems have the moved
 notes; the Strudel and Klang exports and the LED lanes still use the
 Euclidean grid pattern.
 
+## Bar alignment (added 6 Dec 2026, off by default, not yet listened to)
+
+A Euclidean ring reads from 12 o'clock, so the bridge's cycle start should be
+a bar start of whichever track is playing. Without alignment it is not: the
+cycles are counted from Track B's launch, wherever that falls in Track A's
+bar, and Track B starts from wherever its start point is in its own bar.
+With **Line 12 o'clock up with the tracks' bars** on (Musical controls, and
+the top of Morph and transition; CLI `--align-bars`; config `bars.align`):
+
+- **Single bridge.** The cycle the bridge enters in moves onto Track A's
+  nearest bar start (at most half a bar). A 6 s cycle is three bars of Track
+  A at 120 BPM, so every cycle then starts on one. Track B's launch moves to
+  the nearest cycle start (by no more than the cycles moved), and its audio
+  starts from its own bar start nearest the configured start point, so its
+  beat 1 enters exactly on a 12 o'clock. The cycle is 17 beats of Track B
+  (4¼ bars at 170 BPM), so its bars meet 12 o'clock again every fourth cycle.
+- **Morph.** The first cycle starts on Track A's bar start instead of any
+  beat. Track B's launch moves (at most half of one of its bars) so that one
+  of its bars starts on the first cycle after the morph, and its audio starts
+  from its own bar start. The end-phase correction is not used: Track B is
+  moved instead of the grid being warped.
+
+The configuration is not changed: the plan carries the moved timeline
+(`plan.config.timeline`, used by the audition and the exports) and says what
+moved in `plan.bar_alignment` and in its notes. Both ring views mark each
+track's bar starts with a radial tick, on or off.
+
+**Beat 1 is a guess.** Downbeats are not detected: bar 1 beat 1 is the first
+analysed beat of each track's analysis region, snapped to the selected
+rhythm's nearest pulse. `bars.beat_shift_a` / `bars.beat_shift_b` (the two
+"beat 1" steppers under the switch) move it by whole beats.
+
 ## Timing
 
 - Cycles are anchored at Track B's launch plus an absolute phase and extend

@@ -16,10 +16,10 @@
 //! An exact average rate does not mean every bridge note meets a Track B
 //! note: only the long-term rates agree; individual onsets fall between.
 
-use crate::mapping::{grid, resolve_source};
+use crate::mapping::{align_track_b, alignment_note, grid, resolve_source, ResolvedSource};
 use crate::nudges::plan_nudges;
 use rb_core::{
-    best_subdivision, AnalysisResult, BridgeDensity, BridgeMetrics, Curve, FillMode, Marker, MorphSpec, NoteEvent, NoteLength, Pattern, PatternKind, PitchSpec,
+    best_subdivision, AnalysisResult, BarAlignment, BridgeDensity, BridgeMetrics, Curve, FillMode, Marker, MorphSpec, NoteEvent, NoteLength, Pattern, PatternKind, PitchSpec,
     RatioApprox, RbError, RbResult, RhythmSpec, SingleBridgeSummary, TransitionConfig, TransitionPlan, ValueStop, VoiceConfig, VoiceEvents, VoiceId,
 };
 use rb_rhythm::PatternContext;
@@ -409,6 +409,43 @@ fn reference_events(voice: VoiceId, cfg: &VoiceConfig, ticks: &[f64], window: (f
     v
 }
 
+/// The detected rhythms the bridge is built from instead of BPM
+/// subdivisions (Track A's, Track B's), when selected and asked for.
+fn component_frequencies(config: &TransitionConfig, src: &ResolvedSource) -> (Option<f64>, Option<f64>) {
+    let source = &config.primary.source;
+    let chosen = |comp: &Option<String>, f: Option<f64>| config.single.use_components && (comp.is_some() || f.is_some());
+    (chosen(&source.component_a, source.frequency_a).then_some(src.freq_a), chosen(&source.component_b, source.frequency_b).then_some(src.freq_b))
+}
+
+/// Bar alignment for the single bridge: the cycle the bridge enters in moves
+/// onto Track A's nearest bar start (at most half a bar), Track B's launch
+/// onto the nearest cycle start after that, and Track B's audio starts on
+/// its own bar start. Returns the configuration with Track B moved; the
+/// cycles follow, because they are counted from Track B's launch.
+fn align_single(
+    config: &TransitionConfig,
+    a: Option<&AnalysisResult>,
+    b: Option<&AnalysisResult>,
+    track_a_len: Option<f64>,
+    track_b_len: Option<f64>,
+) -> RbResult<Option<(TransitionConfig, BarAlignment)>> {
+    let tl = &config.timeline;
+    let src = resolve_source(config, &config.primary, a, b, track_a_len, track_b_len)?;
+    let (fa_comp, fb_comp) = component_frequencies(config, &src);
+    let cycle = single_bridge(config, fa_comp, fb_comp)?.cycle_seconds;
+    let Some(bars_a) = src.bars_a.filter(|x| x.period > 0.0 && x.period.is_finite() && cycle > 0.0 && cycle.is_finite()) else {
+        return Ok(None);
+    };
+    let launch = tl.b_launch_abs();
+    let entrance = tl.abs(config.primary.entrance);
+    let t0 = launch - ((launch - entrance) / cycle).ceil() * cycle;
+    let on_bar = bars_a.anchor + ((t0 - bars_a.anchor) / bars_a.period).round() * bars_a.period;
+    Ok(align_track_b(config, src.bars_b, on_bar, cycle, track_b_len).map(|(timeline, mut al)| {
+        al.cycle_shift = on_bar - t0;
+        (TransitionConfig { timeline, ..config.clone() }, al)
+    }))
+}
+
 /// Compose a plan with the single continuous Euclidean bridge.
 pub fn compose_single(
     config: &TransitionConfig,
@@ -419,13 +456,16 @@ pub fn compose_single(
 ) -> RbResult<TransitionPlan> {
     let config = &config.normalized();
     config.validate()?;
+    // Bar alignment: Track B is moved first, then everything is composed
+    // from the moved timeline.
+    let aligned = if config.bars.align { align_single(config, a, b, track_a_len, track_b_len)? } else { None };
+    let alignment = aligned.as_ref().map(|x| x.1);
+    let config = aligned.as_ref().map_or(config, |x| &x.0);
     let tl = &config.timeline;
     let total = tl.total_duration();
     let s = &config.single;
     let src = resolve_source(config, &config.primary, a, b, track_a_len, track_b_len)?;
-    let chosen = |comp: &Option<String>, f: Option<f64>| s.use_components && (comp.is_some() || f.is_some());
-    let fa_comp = chosen(&config.primary.source.component_a, config.primary.source.frequency_a).then_some(src.freq_a);
-    let fb_comp = chosen(&config.primary.source.component_b, config.primary.source.frequency_b).then_some(src.freq_b);
+    let (fa_comp, fb_comp) = component_frequencies(config, &src);
     let mut summary = single_bridge(config, fa_comp, fb_comp)?;
     let (fa, fb) = (summary.freq_a, summary.freq_b);
     let launch = tl.b_launch_abs();
@@ -442,7 +482,10 @@ pub fn compose_single(
         src.pulse_times_b.clone()
     } else {
         let phase = b.and_then(|r| r.bpm.as_ref()).map(|e| tl.b_to_timeline(b.map(|r| r.region.start).unwrap_or(0.0) + e.beat_phase_seconds));
-        grid(phase.unwrap_or(launch), summary.freq_b_raw, 0.0, total + 1.0)
+        // With bar alignment Track B's beats are counted from its bar start,
+        // which enters exactly at the launch.
+        let bar_start = alignment.and(src.bars_b).map(|x| x.anchor);
+        grid(bar_start.or(phase).unwrap_or(launch), summary.freq_b_raw, 0.0, total + 1.0)
     };
     let first_b = b_raw.iter().copied().find(|t| *t >= launch - 1e-9).unwrap_or(launch);
     let b_ticks = grid(first_b, fb, -1.0 / fb, total + 1.0);
@@ -669,6 +712,11 @@ pub fn compose_single(
 
     let mut notes = vec![summary.explanation.clone()];
     notes.extend(note_line);
+    if let Some(al) = &alignment {
+        notes.push(alignment_note(al, tl));
+    } else if config.bars.align {
+        notes.push("Bar alignment: Track B could not be moved onto a cycle start inside the transition, so nothing was moved.".to_string());
+    }
     if !gated.is_empty() {
         notes.push(format!("Dynamic gating skipped {} reference notes (shown dimmed).", gated.len()));
     }
@@ -729,6 +777,9 @@ pub fn compose_single(
         single: Some(summary),
         gated,
         note_follow: follow.as_ref().zip(bridge_note).map(|(f, note)| f.summary(note)),
+        bars_a: src.bars_a,
+        bars_b: src.bars_b,
+        bar_alignment: alignment,
     };
     for n in plan_nudges(&plan) {
         plan.notes.push(n.note_line());
@@ -1174,5 +1225,49 @@ mod tests {
         let plan = demo_plan(&cfg);
         assert_eq!(plan.single.as_ref().unwrap().fill_pulses, 41 - 14);
         check_continuity(plan.primary().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn bar_alignment_puts_the_cycle_start_on_both_tracks_bars() {
+        let on = |t: f64, bars: rb_core::TrackBars| {
+            let x = (t - bars.anchor) / bars.period;
+            (x - x.round()).abs() * bars.period < 1e-6
+        };
+        // Off (the default): nothing moves and nothing is reported.
+        let off = demo_plan(&TransitionConfig::single_bridge_demo(120.0, 170.0));
+        assert!(off.bar_alignment.is_none());
+        assert!((off.config.timeline.b_launch_abs() - 56.0).abs() < 1e-9);
+
+        let mut launches = Vec::new();
+        for shift_a in [0, 1] {
+            let mut cfg = TransitionConfig::single_bridge_demo(120.0, 170.0);
+            cfg.bars.align = true;
+            cfg.bars.beat_shift_a = shift_a;
+            cfg.bars.beat_shift_b = 1;
+            let plan = demo_plan(&cfg);
+            let al = plan.bar_alignment.expect("Track B was moved");
+            let (ba, bb) = (plan.bars_a.unwrap(), plan.bars_b.unwrap());
+            let tl = &plan.config.timeline;
+            let launch = tl.b_launch_abs();
+            let p = plan.primary().unwrap();
+            check_continuity(p).unwrap();
+            // A 6 s cycle is three bars of Track A: every cycle starts on one.
+            assert!(p.cycles.iter().all(|c| on(c.start, ba)), "a cycle is off Track A's bars (shift {shift_a})");
+            // Track B launches on a cycle start that is one of its own bar starts,
+            // and its reference clock starts there.
+            assert!(p.cycles.iter().any(|c| (c.start - launch).abs() < 1e-9));
+            assert!(on(launch, bb));
+            assert!((plan.single.as_ref().unwrap().clock_b_origin - launch).abs() < 1e-6);
+            assert!(plan.markers.iter().any(|m| m.label == "Track B launch" && (m.time - launch).abs() < 1e-9));
+            // The plan carries the moved timeline; the moves are small and reported.
+            assert!(al.launch_shift.abs() <= ba.period / 2.0 + 1e-9);
+            assert!((tl.b_launch - (cfg.timeline.b_launch + al.launch_shift)).abs() < 1e-9);
+            assert!((tl.b_start_time - (cfg.timeline.b_start_time + al.start_shift)).abs() < 1e-9);
+            assert!(tl.b_start_time >= 0.0 && al.start_shift.abs() <= bb.period);
+            assert!(plan.notes.iter().any(|n| n.starts_with("Bar alignment")));
+            launches.push(launch);
+        }
+        // Moving Track A's beat 1 by a beat (0.5 s) moves the cycles, and the launch with them.
+        assert!((launches[1] - launches[0] - 0.5).abs() < 1e-9, "launches {launches:?}");
     }
 }

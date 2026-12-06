@@ -5,6 +5,7 @@ import '../engine/engine.dart';
 import '../model/models.dart';
 import '../util/format.dart';
 import '../util/timeline_limits.dart';
+import '../widgets/controls_bars.dart';
 import '../widgets/controls_ducking.dart';
 import '../widgets/controls_fields.dart';
 import '../widgets/controls_follow.dart';
@@ -703,6 +704,7 @@ class _ControlsPanelState extends State<ControlsPanel> {
     void setT(Map<String, dynamic> x) => e.patchConfig({'timeline': x});
     return [
       const SectionTitle('Morph and transition'),
+      BarAlignControls(e: e),
       Row(
         children: [
           Expanded(
@@ -766,6 +768,18 @@ class _ControlsPanelState extends State<ControlsPanel> {
         label: 'Land the end on Track B\'s pulses',
         value: m['end_phase_correction'] != false,
         onChanged: (b) => e.setConfigValue(['morph', 'end_phase_correction'], b),
+      ),
+      SwitchField(
+        label: 'Change the pattern one note at a time',
+        value: m['smooth_pattern'] == true,
+        onChanged: (b) => e.setConfigValue(['morph', 'smooth_pattern'], b),
+      ),
+      Text(
+        m['smooth_pattern'] == true
+            ? 'Notes both end patterns play stay put; the others leave or arrive one per change, softened as they go. '
+                  'The cycles in between are not Euclidean.'
+            : 'Off: every cycle is a fresh Euclidean pattern, so several notes move each time the count changes.',
+        style: Theme.of(context).textTheme.bodySmall,
       ),
       StepperField(
         label: 'Min steps (N)',

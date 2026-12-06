@@ -377,6 +377,31 @@ class NoteFollow {
 
 /// The complete generated transition (engine `TransitionPlan`).
 class TransitionPlan {
+  /// What bar alignment moved, in seconds (+ = later): Track B's launch, the
+  /// point its audio starts from, and the bridge's cycles. Null when bar
+  /// alignment is off or could not move Track B.
+  ({double launch, double start, double cycles})? get barAlignment {
+    final v = raw['bar_alignment'];
+    if (v is! Map) return null;
+    double n(String k) => (v[k] as num?)?.toDouble() ?? 0;
+    return (launch: n('launch_shift'), start: n('start_shift'), cycles: n('cycle_shift'));
+  }
+
+  /// The timeline this plan plays: the configured one, with Track B's launch
+  /// and start point where bar alignment put them.
+  Map<String, dynamic> get timeline => (config['timeline'] as Map?)?.cast<String, dynamic>() ?? const {};
+
+  /// Where Track A's / Track B's bars start: (anchor, period) in seconds, so
+  /// bar k starts at anchor + k · period.
+  (double, double)? get barsA => _bars(raw['bars_a']);
+  (double, double)? get barsB => _bars(raw['bars_b']);
+
+  static (double, double)? _bars(Object? v) {
+    if (v is! Map) return null;
+    final a = v['anchor'], p = v['period'];
+    return a is num && p is num && p > 0 ? (a.toDouble(), p.toDouble()) : null;
+  }
+
   /// Present when the bridge follows the tracks' notes.
   NoteFollow? get noteFollow => raw['note_follow'] is Map ? NoteFollow((raw['note_follow'] as Map).cast<String, dynamic>()) : null;
 

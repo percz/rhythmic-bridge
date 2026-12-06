@@ -207,11 +207,20 @@ pub struct MorphConfig {
     pub bar_beats: f64,
     /// Add a tiny phase correction so the final cycles land on Track B pulses.
     pub end_phase_correction: bool,
+    /// Change the pattern one note at a time: the cycles between the first
+    /// and last Euclidean patterns keep every note the two share, drop the
+    /// start's other notes one by one and bring the end's in one by one,
+    /// instead of a fresh Euclidean pattern (several notes moving) each time
+    /// the pulse count changes. A note is softened in its last cycle before
+    /// it leaves and its first after it arrives. Needs the same step count
+    /// at both ends of the morph; the timing and the pulse counts are
+    /// unchanged. Applies to Euclidean rhythms of both voices.
+    pub smooth_pattern: bool,
 }
 
 impl Default for MorphConfig {
     fn default() -> Self {
-        MorphConfig { curve: Curve::Linear, min_steps: 16, bar_beats: 4.0, end_phase_correction: true }
+        MorphConfig { curve: Curve::Linear, min_steps: 16, bar_beats: 4.0, end_phase_correction: true, smooth_pattern: false }
     }
 }
 
@@ -930,6 +939,36 @@ pub struct Locks {
 }
 
 // ---------------------------------------------------------------------------
+// Bar alignment
+// ---------------------------------------------------------------------------
+
+/// Bar alignment: the bridge's cycle start (12 o'clock on the rings) lines up
+/// with each track's bar start.
+///
+/// Off, the bridge starts on any beat of Track A and Track B launches where
+/// the timeline says. On:
+/// - the bridge's first cycle starts on a bar start of Track A (single
+///   bridge: its cycles are moved by at most half a bar of Track A);
+/// - Track B's launch moves to the nearest cycle start (the morph: the
+///   nearest one counted back in Track B's bars from the first cycle after
+///   the morph), and its audio starts on its own nearest bar start, so Track
+///   B's beat 1 enters exactly on a 12 o'clock. The morph's end-phase
+///   correction is not used: Track B is moved instead of the grid.
+///
+/// Beat 1 is the analysed beat phase (downbeats are not detected), so each
+/// track has a shift in beats for when the guess is wrong. The shifts also
+/// move the bar marks when `align` is off.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct BarsConfig {
+    pub align: bool,
+    /// Beats to move Track A's beat 1 by (+ = later).
+    pub beat_shift_a: i32,
+    /// Beats to move Track B's beat 1 by (+ = later).
+    pub beat_shift_b: i32,
+}
+
+// ---------------------------------------------------------------------------
 // Transition config
 // ---------------------------------------------------------------------------
 
@@ -952,6 +991,8 @@ pub struct TransitionConfig {
     pub single: SingleBridgeConfig,
     /// Audition-only sidechain compression of Track A by the bridge.
     pub ducking: DuckingConfig,
+    /// Lining the bridge's cycles up with the tracks' bars.
+    pub bars: BarsConfig,
 }
 
 /// Sidechain compression ("ducking") of the source tracks, keyed by the
@@ -1034,6 +1075,7 @@ impl TransitionConfig {
             algorithm: BridgeAlgorithm::default(),
             single: SingleBridgeConfig::default(),
             ducking: DuckingConfig::default(),
+            bars: BarsConfig::default(),
         }
     }
 

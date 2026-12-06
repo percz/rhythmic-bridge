@@ -533,6 +533,10 @@ pub fn dispatch(shared: &Shared, jobs: &Arc<Jobs>, req: &Value) -> Reply {
         "sample_start" => crate::live::sample_start(shared, req),
         "sample_cancel" => crate::live::sample_cancel(shared),
         "sample_finish" => crate::live::sample_finish(shared, jobs, req),
+        "live_record" => crate::live::record(shared, req),
+        "live_record_stop" => crate::live::record_stop(shared),
+        "live_record_cancel" => crate::live::record_cancel(shared),
+        "live_record_finish" => crate::live::record_finish(shared, jobs),
         "export" => export(shared, jobs, req),
         "export_strudel" => export_strudel(shared, req),
         "clean_caches" => {

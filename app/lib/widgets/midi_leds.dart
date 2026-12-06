@@ -50,11 +50,19 @@ class _MidiLedsSectionState extends State<MidiLedsSection> {
     final virtualPort = m['virtual_port']?.toString();
     final open = m['port']?.toString();
     final channel = (m['channel'] as num?)?.toInt() ?? 10;
-    final notes = [for (final n in (m['notes'] as List? ?? const [36, 38, 42, 46, 39, 37, 49, 51])) (n as num).toInt()];
+    final notes = [
+      for (final n in (m['notes'] as List? ?? const [36, 38, 42, 46, 39, 37, 49, 51])) (n as num).toInt(),
+    ];
 
     return ListView(
       children: [
-        LedBank(lanes: e.lanes, notes: notes, onNote: (i, n) => e.setMidi({'notes': [for (var k = 0; k < notes.length; k++) k == i ? n : notes[k]]})),
+        LedBank(
+          lanes: e.lanes,
+          notes: notes,
+          onNote: (i, n) => e.setMidi({
+            'notes': [for (var k = 0; k < notes.length; k++) k == i ? n : notes[k]],
+          }),
+        ),
         const SizedBox(height: 6),
         Row(
           children: [
@@ -79,13 +87,6 @@ class _MidiLedsSectionState extends State<MidiLedsSection> {
               icon: const Icon(Icons.refresh),
             ),
           ],
-        ),
-        StepperField(label: 'Channel', value: channel, min: 1, max: 16, onChanged: (c) => e.setMidi({'channel': c})),
-        Text(
-          open == null
-              ? 'MIDI is off: the LEDs still show every lane. Choose an output to send the lanes as notes.'
-              : 'Sending the 8 lanes on channel $channel to "$open", locked to playback. Tap a note under an LED to change it.',
-          style: small,
         ),
       ],
     );
@@ -135,7 +136,10 @@ class LedBank extends StatelessWidget {
                           ),
                         ),
                       ),
-                      Text('${i + 1}', style: style.copyWith(color: color, fontWeight: FontWeight.w600)),
+                      Text(
+                        '${i + 1}',
+                        style: style.copyWith(color: color, fontWeight: FontWeight.w600),
+                      ),
                       Text(_short(lane), style: style, overflow: TextOverflow.ellipsis),
                       InkWell(
                         onTap: () => _editNote(context, i, note),
@@ -170,7 +174,14 @@ class LedBank extends StatelessWidget {
           title: Text('Lane ${lane + 1} MIDI note', style: const TextStyle(fontSize: 14)),
           content: SizedBox(
             width: 260,
-            child: StepperField(label: 'Note', value: value, min: 0, max: 127, suffix: noteName(value), onChanged: (n) => set(() => value = n)),
+            child: StepperField(
+              label: 'Note',
+              value: value,
+              min: 0,
+              max: 127,
+              suffix: noteName(value),
+              onChanged: (n) => set(() => value = n),
+            ),
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),

@@ -237,7 +237,8 @@ class _LiveButtonsState extends State<_LiveButtons> {
     final primary = e.config['primary'] as Map?;
     double n(Map? m, String k) => (m?[k] as num?)?.toDouble() ?? 0;
     final pre = n(tl, 'pre_roll');
-    final launch = pre + n(tl, 'b_launch');
+    // Bar alignment may have moved Track B's launch: count down to the real one.
+    final launch = pre + n(plan?.barAlignment != null ? plan!.timeline : tl, 'b_launch');
     final ready = plan != null;
     return Row(
       mainAxisSize: MainAxisSize.min,

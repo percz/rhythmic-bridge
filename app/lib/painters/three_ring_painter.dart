@@ -116,6 +116,30 @@ class ThreeRingPainter extends CustomPainter {
     refRing(rA, single.clockAOrigin, single.freqA, RbColors.trackA, idx.playedA, idx.gatedA);
     refRing(rB, single.clockBOrigin, single.freqB, RbColors.trackB, idx.playedB, idx.gatedB, rawF: single.freqBRaw);
 
+    // Each track's own bar starts within this cycle, to compare with the
+    // cycle's 12 o'clock. Track B's only from its launch: it has none before.
+    void barStarts((double, double)? bars, double r, Color color, double from) {
+      if (bars == null) return;
+      final (anchor, period) = bars;
+      final tick = Paint()
+        ..color = color
+        ..strokeWidth = 2.5
+        ..strokeCap = StrokeCap.round;
+      var k = ((math.max(c.start, from) - 1e-6 - anchor) / period).ceil();
+      for (var i = 0; i < 64; i++, k++) {
+        final t = anchor + k * period;
+        if (t >= c.end - 1e-6) break;
+        final a = -math.pi / 2 + 2 * math.pi * (t - c.start) / c.duration;
+        final dir = Offset(math.cos(a), math.sin(a));
+        canvas.drawLine(center + dir * (r - 8), center + dir * (r + 8), tick);
+      }
+    }
+
+    final tl = plan.timeline;
+    final launch = plan.transitionStart + ((tl['b_launch'] as num?)?.toDouble() ?? 0);
+    barStarts(plan.barsA, rA, RbColors.trackA, double.negativeInfinity);
+    barStarts(plan.barsB, rB, RbColors.trackB, launch);
+
     // Bridge: the actual pattern of this cycle (or, when the notes were moved
     // onto the tracks' pulses, the notes at their real times).
     final n = c.steps;

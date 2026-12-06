@@ -74,6 +74,35 @@ compensate. For 120 → 170:
 The "virtual BPM" is a parameter of the generator only. Neither track is
 retimed.
 
+### Smooth pattern changes (added 6 Dec 2026, off by default, not yet listened to)
+
+The timing above is continuous, but the pattern is not: each cycle is a fresh
+`E(K, N)`, which spreads its notes afresh, so several notes move each time
+`K` changes by one. With **Change the pattern one note at a time**
+on (Morph and transition; CLI `--smooth-pattern`; config
+`morph.smooth_pattern`) the cycles in between are built from the two end
+patterns `S = E(K_A, N)` and `E = E(K_B, N)` instead:
+
+- notes in both `S` and `E` play for the whole morph;
+- the notes only in `S` leave one at a time, the notes only in `E` arrive one
+  at a time, and the cycle's pattern is the one with exactly `K(T)` notes
+  (when notes both leave and arrive, `T` sets how many have arrived);
+- the order: each time the most crowded note leaves (smallest distance to
+  its neighbours on both sides), then the one furthest from those already
+  gone, so the changes spread around the cycle. Arrivals are the same rule
+  run backwards from `E`. For 12 → 8 of 16 steps, `E` is a subset of `S` and
+  steps 3, 11, 7, 15 leave in that order;
+- a note is played at half level in its last cycle before it leaves and its
+  first after it arrives.
+
+`K(T)`, `N` and the cycle length are unchanged, so the average frequency is
+too. Only the two end patterns are Euclidean; the ones in between are shown
+as `custom K/N`. It needs the same `N` at both ends (otherwise it is not
+used, and the plan's notes say so), and applies to the automatic Euclidean
+and Euclidean-morph rhythms of both voices, including a locked counter. The
+default morph has about one cycle per value of `K`, so each note gets one
+softened cycle; a longer morph gives the same changes more room.
+
 ## 5. Phase continuity
 
 The master phase counts pulses:

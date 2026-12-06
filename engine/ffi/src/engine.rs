@@ -75,6 +75,8 @@ pub struct Engine {
     /// Audio input for sampling a playing track (None = closed).
     pub capture: Option<rb_audio::Capture>,
     pub sampling: Option<Sampling>,
+    /// The track a direct Live recording is for, and its name.
+    pub live_record: Option<(TrackId, String)>,
 }
 
 pub fn idx(track: TrackId) -> usize {
@@ -107,6 +109,7 @@ impl Engine {
             live: None,
             capture: None,
             sampling: None,
+            live_record: None,
         }
     }
 

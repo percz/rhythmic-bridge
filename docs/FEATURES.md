@@ -56,6 +56,8 @@ See `docs/SINGLE_BRIDGE.md`. Works: relationship and approximations, grid offset
 | Demo mode, presets, known/analyse switch, BPM fields | Works | Demo generates on first launch. |
 | Load WAV/AIFF/FLAC/MP3 per track | Partial | Engine and FFI tested; file dialog not exercised by a test. |
 | Ableton Live link (Live / Load tabs) | Built, not yet tried in Live | Max for Live device reports the set over localhost UDP; Track A sampled from an audio input (SAMPLING), Track B from its clip file, launched from the app. OSC, link and device-file unit tests only. See [ABLETON_LIVE.md](ABLETON_LIVE.md). |
+| Bar alignment (12 o'clock on the tracks' bars) | Built, not yet listened to | Switch in Musical controls and Morph and transition, off by default; CLI `--align-bars`. Moves the cycles onto Track A's bar start and Track B's launch and start point onto a cycle start; beat 1 is the analysed beat phase, with a per-track shift. Unit tests written, not run. See [SINGLE_BRIDGE.md](SINGLE_BRIDGE.md). |
+| Smooth pattern changes (morph) | Built, not yet listened to | Switch in Morph and transition, off by default; CLI `--smooth-pattern`. Between the two end Euclidean patterns the notes leave or arrive one at a time, softened for a cycle, instead of a fresh pattern per cycle. Unit tests written, not run. See [MATHS.md](MATHS.md) §4. |
 | Waveform, analysis region drag, transition point | Partial | Region always highlighted (outside dimmed); defaults to the last 4 bars of A and first 4 bars of B; dragging not tested. |
 | Component list, select for primary or secondary | Works | Widget test. |
 | Audition a component (click / filtered preview) | Partial | Engine tested; not listened to from the app. |
